@@ -1,17 +1,17 @@
 /*
- * USART + IR Temp (MLX90614) + Light (BH1750) + RGB (WS2812) + Servo
- * PA2,PA3: SMBus/I2C (MLX90614+ BH1750)
+ * USART + IR Temp (MLX90614) + Ultrasonic (HC-SR04) + RGB (WS2812) + Servo
+ * PA2,PA3: SMBus/I2C (MLX90614)
  * PA0: WS2812  PA1: Servo(TIM2_CH2)
+ * PB10: Ultrasonic Trig  PB11: Ultrasonic Echo
  * OLED: PB8,PB9,PE1,PE2,PE3
  * Protocol: 55 CMD [DATA...] BB  @115200 8N1
- *  CMD=00:ReadTemp  01:ReadLight  02:SetRGB(R,G,B)  03:SetServo(ang)  04:RGBoff
+ *  CMD=00:ReadTemp  01:ReadDist  02:SetRGB(R,G,B)  03:SetServo(ang)  04:RGBoff
  */
 #include <stm32f10x.h>
 #include "delay.h"
 #include "usart.h"
 #include "mlx90614.h"
-
-#include "bh1750_2.h"
+#include "UltrasonicWave.h"
 #include "WS2812.h"
 #include "SteerGear.h"
 #include "oled.h"
@@ -34,20 +34,22 @@ int main(void)
     USART1_Configure(115200);
 
     SMBus_Init();
-    BH1750_2_Init();
     WS2812_Init();
     TIM2_PWM_Init(199, 71999);
 
+    /* Init ultrasonic: TIM3 1MHz, PB10=Trig PB11=Echo with EXTI11 */
+    Tran_Timerx_Software_Init(10, 71);
+    Tran_EXTI_Init();
+
     OLED_Init();
     OLED_Clear();
-    OLED_Show_Str(16, 0, "HongWai CeWen", 16);
+    OLED_Show_Str(16, 0, "AFTA", 16);
     OLED_Show_Str(16, 2, "AI-3-1", 16);
     OLED_Show_Str(8,  4, "Temp:     C", 16);
-    OLED_Show_Str(8,  6, "Light:    Lx", 16);
+    OLED_Show_Str(8,  6, "Dist:    cm", 16);
 
-    printf("\r\n=== STM32 Multi-Sensor Demo ===\r\n");
-    printf("CMD:55 00->Temp  55 01->Light  55 02 R G B->RGB  55 03 ang->Servo  55 04->RGBoff\r\n\r\n");
-    printf("      55 05->Light2(PB10/PB11)\r\n");
+    printf("\r\n=== STM32 Multi-Sensor Demo (Ultrasonic) ===\r\n");
+    printf("CMD:55 00->Temp  55 01->Dist  55 02 R G B->RGB  55 03 ang->Servo  55 04->RGBoff\r\n\r\n");
 
     while (1)
     {
@@ -71,9 +73,10 @@ int main(void)
 
                 case 0x01:
                 {
-                    uint16_t lux = BH1750_2_ReadLight();
-                    printf("L:%uLx\r\n", lux);
-                    sprintf(disp_buf, "Light:%4uLx", lux);
+                    Tran();
+                    Delay_ms(60);
+                    printf("D:%.1fcm\r\n", dis/10.0);
+                    sprintf(disp_buf, "Dist:%5.1fcm", dis/10.0);
                     OLED_Show_Str(8, 6, disp_buf, 16);
                     break;
                 }
@@ -104,9 +107,10 @@ int main(void)
 
                 case 0x05:
                 {
-                    uint16_t lux = BH1750_2_ReadLight();
-                    printf("L2:%uLx\r\n", lux);
-                    sprintf(disp_buf, "Light:%4uLx", lux);
+                    Tran();
+                    Delay_ms(60);
+                    printf("D2:%.1fcm\r\n", dis/10.0);
+                    sprintf(disp_buf, "Dist:%5.1fcm", dis/10.0);
                     OLED_Show_Str(8, 6, disp_buf, 16);
                     break;
                 }
@@ -127,10 +131,8 @@ int main(void)
                 sprintf(disp_buf, "Temp:%5.1fC", temperature);
                 OLED_Show_Str(8, 4, disp_buf, 16);
 
-                {
-                    uint16_t lux = BH1750_2_ReadLight();
-                    sprintf(disp_buf, "Light:%4uLx", lux);
-                }
+                Tran();
+                sprintf(disp_buf, "Dist:%5.1fcm", dis/10.0);
                 OLED_Show_Str(8, 6, disp_buf, 16);
             }
         }
