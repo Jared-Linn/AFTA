@@ -1,0 +1,26 @@
+[
+  {
+    "person_id": "001",
+    "name": "寮犱笁",
+    "role": "admin",
+    "image_path": "D:\\stm32\\work\\浣滀笟\\AFTA\\pc_app\\faces\\zhangsan.jpg",
+    "allow_start": "00:00",
+    "allow_end": "23:59"
+  },
+  {
+    "person_id": "002",
+    "name": "鏉庡洓",
+    "role": "user",
+    "image_path": "D:\\stm32\\work\\浣滀笟\\AFTA\\pc_app\\faces\\lisi.jpg",
+    "allow_start": "00:00",
+    "allow_end": "23:59"
+  },
+  {
+    "person_id": "003",
+    "name": "鐜嬩簲",
+    "role": "user",
+    "image_path": "D:\\stm32\\work\\浣滀笟\\AFTA\\pc_app\\faces\\wangwu.jpg",
+    "allow_start": "00:00",
+    "allow_end": "23:59"
+  }
+]
