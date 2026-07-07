@@ -1,0 +1,34 @@
+﻿from my_uart import my_uart
+import time
+import cv2 as cv
+
+
+def main():
+    # 创建串口对象（选择第1个串口）
+    uart = my_uart(
+        baud=115200,
+        timeout=3,
+        port_index=0
+    )
+
+    print("开始连续读取温度数据...")
+    print("=" * 40)
+
+    while True:
+        # 发送查询帧
+        uart.hex_send([0x55, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xBB])
+
+        # 等待STM32处理并回复
+        time.sleep(0.3)
+        data = uart.ser.read_all()
+        if data:
+            text = data.decode("utf-8", errors="ignore").strip()
+            print(f"[{time.strftime('%H:%M:%S')}] {text}")
+        else:
+            print(f"[{time.strftime('%H:%M:%S')}] 未收到数据")
+
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()
