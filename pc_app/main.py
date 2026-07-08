@@ -1,4 +1,4 @@
-import sys
+﻿import sys
 import os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -15,14 +15,17 @@ def main():
     elif "--onnx" in sys.argv:
         mode = "onnx"
         print("[Main] ONNX Runtime mode")
-    
+
     gui = AccessControlGUI()
-    gui.detector = FaceDetector(mode=mode)
-    
+    # Only override detector if not using default (yuNet auto-loads)
+    if mode != "demo":
+        gui.detector = FaceDetector(mode=mode)
+
     print("[Main] Starting AI Face Recognition Access Control System")
-    print("[Main] Detection mode:", mode)
+    mode_str = "yuNet (ONNX)" if gui.detector._ort_session is not None else mode
+    print("[Main] Detection mode:", mode_str)
     print("[Main] Authorized:", gui.face_db.get_names())
-    
+
     gui.run()
 
 

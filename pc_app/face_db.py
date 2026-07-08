@@ -1,4 +1,4 @@
-import json
+﻿import json
 import os
 import csv
 from typing import List, Optional, Tuple
@@ -18,7 +18,6 @@ class PersonInfo:
         self.allow_end = allow_end      # HH:MM format
     
     def is_allowed_now(self) -> bool:
-        """Check if current time is within allowed time window."""
         import datetime
         now = datetime.datetime.now()
         start_h, start_m = map(int, self.allow_start.split(':'))
@@ -26,6 +25,12 @@ class PersonInfo:
         current_minutes = now.hour * 60 + now.minute
         start_minutes = start_h * 60 + start_m
         end_minutes = end_h * 60 + end_m
+        if end_minutes == 0 and end_h == 0 and end_m == 0:
+            end_minutes = 24 * 60
+        if end_minutes < start_minutes:
+            end_minutes += 24 * 60
+        if current_minutes < start_minutes:
+            current_minutes += 24 * 60
         return start_minutes <= current_minutes <= end_minutes
     
     def to_dict(self) -> dict:
@@ -76,12 +81,10 @@ class FaceDatabase:
     def _init_default(self):
         """Create default persons for demo."""
         self.persons = [
-            PersonInfo("001", "张三", "admin",
-                       os.path.join(os.path.dirname(__file__), "faces", "zhangsan.jpg")),
-            PersonInfo("002", "李四", "user",
-                       os.path.join(os.path.dirname(__file__), "faces", "lisi.jpg")),
-            PersonInfo("003", "王五", "user",
-                       os.path.join(os.path.dirname(__file__), "faces", "wangwu.jpg")),
+            PersonInfo("001", "林秋萌", "admin",
+                       os.path.join(os.path.dirname(__file__), "faces", "林秋萌.jpg")),
+            PersonInfo("002", "孙仲才", "user",
+                       os.path.join(os.path.dirname(__file__), "faces", "孙仲才.jpg")),
         ]
         self.save()
     
@@ -114,6 +117,18 @@ class FaceDatabase:
         self.persons = [p for p in self.persons if p.person_id != person_id]
         self.save()
     
+
+    def update_person(self, person_id: str, **kwargs):
+        """Update person fields (name, role, allow_start, allow_end, image_path)."""
+        for p in self.persons:
+            if p.person_id == person_id:
+                for key, value in kwargs.items():
+                    if hasattr(p, key):
+                        setattr(p, key, value)
+                self.save()
+                return True
+        return False
+
     def get_all(self) -> List[PersonInfo]:
         return self.persons
     

@@ -19,7 +19,7 @@ class PassRecord:
     
     def result_text(self) -> str:
         return {"pass": "✅ 通过",
-                "temp_reject": "❌ 体温异常",
+                "temp_reject": "⚠️ 体温异常",
                 "face_reject": "❌ 人脸不匹配"}.get(self.result, self.result)
     
     def to_dict(self) -> Dict:
@@ -107,7 +107,8 @@ class RecordLog:
     
     def export_csv(self, filepath: str = None):
         """Export records to a separate CSV file."""
-        path = filepath or f"pass_records_{datetime.date.today()}.csv"
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        path = filepath or os.path.join(base_dir, f"pass_records_{datetime.date.today()}.csv")
         try:
             with open(path, 'w', encoding='utf-8-sig', newline='') as f:
                 fieldnames = ['timestamp', 'person_name', 'person_id',

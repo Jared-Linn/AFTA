@@ -1,0 +1,53 @@
+﻿# --- Keil MDK Build Artifacts ---
+*.o
+*.d
+*.crf
+*.dep
+*.axf
+*.build_log.htm
+*.htm
+*.lnp
+*.map
+*.lst
+*.sct
+*.iex
+*.scvd
+
+# --- Keil MDK Output Directories ---
+**/RTE/
+**/Listings/
+**/Objects/
+**/DebugConfig/
+
+# --- Keil MDK Per-User Files ---
+*.uvguix.*
+*.uvoptx
+**/JLinkSettings.ini
+
+# --- Node.js (article-workspace) ---
+**/node_modules/
+**/dist/
+.theme/
+
+# --- Python ---
+__pycache__/
+*.pyc
+*.whl
+pc_app/lib/
+pass_records*.csv
+
+# --- Project backups ---
+AFTA_keil - 1/
+AFTA_keil - 2/
+
+# --- Archives ---
+*.rar
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+
+# --- IDE ---
+.vscode/
+.idea/
+
