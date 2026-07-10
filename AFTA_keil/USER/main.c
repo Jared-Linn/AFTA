@@ -3,9 +3,12 @@
  * PA2,PA3: SMBus/I2C (MLX90614)
  * PA0: WS2812  PA1: Servo(TIM2_CH2)
  * PB10: Ultrasonic Trig  PB11: Ultrasonic Echo
+ * PB0: Tamper input (NC switch→GND, IPU)  PB1: Buzzer output (active high)
  * OLED: PB8,PB9,PE1,PE2,PE3
  * Protocol: 55 CMD [DATA...] BB  @115200 8N1
- *  CMD=00:ReadTemp  01:ReadDist  02:SetRGB(R,G,B)  03:SetServo(ang)  04:RGBoff
+ *  CMD=00:ReadTemp  01:ReadDist  02:SetRGB(R,G,B)  03:SetServo(ang)  04:RGBoff  05:ReadDist2
+ *  CMD=06:TamperReset  07:TamperStatus
+ * Upward: T:xx.xC  D:xx.xcm  TAMPER:0/1
  */
 #include <stm32f10x.h>
 #include "delay.h"
@@ -16,6 +19,12 @@
 #include "SteerGear.h"
 #include "oled.h"
 #include "stdio.h"
+
+/* ── Anti-tamper pins ── */
+#define TAMPER_PORT  GPIOB
+#define TAMPER_PIN   GPIO_Pin_0
+#define BUZZER_PORT  GPIOB
+#define BUZZER_PIN   GPIO_Pin_1
 
 int fputc(int ch, FILE *f)
 {
@@ -37,6 +46,20 @@ int main(void)
     WS2812_Init();
     TIM2_PWM_Init(199, 71999);
 
+    /* Anti-tamper: PB0=NC switch(IPU), PB1=buzzer(PP) — start OFF */
+    {
+        GPIO_InitTypeDef g;
+        RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);
+        g.GPIO_Pin   = TAMPER_PIN;
+        g.GPIO_Mode  = GPIO_Mode_IPU;
+        GPIO_Init(TAMPER_PORT, &g);
+        g.GPIO_Pin   = BUZZER_PIN;
+        g.GPIO_Mode  = GPIO_Mode_Out_PP;
+        g.GPIO_Speed = GPIO_Speed_50MHz;
+        GPIO_Init(BUZZER_PORT, &g);
+        GPIO_ResetBits(BUZZER_PORT, BUZZER_PIN);
+    }
+
     /* Init ultrasonic: TIM3 1MHz, PB10=Trig PB11=Echo with EXTI11 */
     Tran_Timerx_Software_Init(10, 71);
     Tran_EXTI_Init();
@@ -50,6 +73,9 @@ int main(void)
 
     printf("\r\n=== STM32 Multi-Sensor Demo (Ultrasonic) ===\r\n");
     printf("CMD:55 00->Temp  55 01->Dist  55 02 R G B->RGB  55 03 ang->Servo  55 04->RGBoff\r\n\r\n");
+
+    uint8_t tamper_alarm = 0, tamper_rpt = 0, tamper_dbnc = 0;
+    uint16_t tamper_tick = 0;
 
     while (1)
     {
@@ -115,6 +141,20 @@ int main(void)
                     break;
                 }
 
+                case 0x06:  /* TAMPER_RESET — clear alarm, stop buzzer/LED */
+                    tamper_alarm = 0;
+                    tamper_rpt = 0;
+                    tamper_dbnc = 0;
+                    tamper_tick = 0;
+                    WS2812_Off();
+                    GPIO_ResetBits(BUZZER_PORT, BUZZER_PIN);
+                    printf("TAMPER:0\r\n");
+                    break;
+
+                case 0x07:  /* TAMPER_STATUS — query */
+                    printf("TAMPER:%d\r\n", tamper_alarm ? 1 : 0);
+                    break;
+
                 default:
                     printf("ERR:0x%02X\r\n", cmd);
                     break;
@@ -134,6 +174,39 @@ int main(void)
                 Tran();
                 sprintf(disp_buf, "Dist:%5.1fcm", dis/10.0);
                 OLED_Show_Str(8, 6, disp_buf, 16);
+
+                /* ── Tamper detection ── */
+                {
+                    uint8_t t = GPIO_ReadInputDataBit(TAMPER_PORT, TAMPER_PIN);
+                    if (t) {  /* HIGH = NC switch released = case opened */
+                        if (tamper_dbnc < 3) tamper_dbnc++;
+                        if (tamper_dbnc >= 3 && !tamper_alarm) {
+                            tamper_alarm = 1;
+                            tamper_rpt = 0;
+                        }
+                    } else {  /* LOW = switch pressed = case closed */
+                        if (tamper_dbnc > 0) tamper_dbnc--;
+                        /* Alarm persists until CMD 0x06 */
+                    }
+                    if (tamper_alarm && !tamper_rpt) {
+                        printf("TAMPER:1\r\n");
+                        tamper_rpt = 1;
+                    }
+                }
+            }
+        }
+
+        /* ── Tamper alarm: flash WS2812 red + buzzer ~500ms cycle ── */
+        if (tamper_alarm) {
+            tamper_tick++;
+            if ((tamper_tick & 0x3F) == 0) {
+                if (tamper_tick & 0x40) {
+                    WS2812_SetRGB(255, 0, 0);
+                    GPIO_SetBits(BUZZER_PORT, BUZZER_PIN);
+                } else {
+                    WS2812_Off();
+                    GPIO_ResetBits(BUZZER_PORT, BUZZER_PIN);
+                }
             }
         }
 

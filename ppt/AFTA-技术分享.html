@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AFTA 智能门禁系统 · 技术分享</title>
+<link rel="stylesheet" href="html-ppt-skill/assets/fonts.css">
+<link rel="stylesheet" href="html-ppt-skill/assets/base.css">
+<link rel="stylesheet" href="html-ppt-skill/assets/animations/animations.css">
+<link rel="stylesheet" id="theme-link" href="html-ppt-skill/assets/themes/engineering-whiteprint.css">
+<style>
+.afta-deck{background:repeating-linear-gradient(0deg,rgba(10,30,70,.07) 0 1px,transparent 1px 40px),repeating-linear-gradient(90deg,rgba(10,30,70,.07) 0 1px,transparent 1px 40px),#ffffff}
+.afta-deck .slide{background:transparent}
+.afta-deck .slide::before{content:none}
+.afta-deck .h1{font-size:68px;line-height:1.05;font-weight:700;letter-spacing:-.02em;color:var(--text-1)}
+.afta-deck .h2{font-size:48px;font-weight:700;letter-spacing:-.02em;color:var(--text-1)}
+.afta-deck .kicker{color:var(--accent-2);font-family:var(--font-mono);font-size:13px;font-weight:600;text-transform:none;letter-spacing:.18em}
+.afta-deck .kicker::before{content:"> "}
+.afta-deck .mono{font-family:var(--font-mono)}
+.afta-deck .terminal{background:#f4f7fb;border:1px solid var(--border-strong);overflow:hidden;font-family:var(--font-mono);font-size:14px;line-height:1.65}
+.afta-deck .terminal .bar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:12px;color:var(--text-3)}
+.afta-deck .terminal .dot{width:10px;height:10px;border-radius:0;background:var(--accent-3)}
+.afta-deck .terminal .dot:nth-child(2){background:var(--warn)}
+.afta-deck .terminal .dot:nth-child(3){background:var(--good)}
+.afta-deck .terminal pre{margin:0;padding:20px 24px;color:var(--text-1);overflow:auto;max-height:400px}
+.afta-deck .kw{color:var(--accent-3);font-weight:700}
+.afta-deck .fn{color:var(--accent-2)}
+.afta-deck .str{color:var(--accent)}
+.afta-deck .cmt{color:var(--text-3);font-style:italic}
+.afta-deck .num{color:var(--accent-2)}
+.afta-deck .card{background:rgba(255,255,255,.85);border:1px solid var(--border-strong);box-shadow:none;border-radius:0}
+.afta-deck .card-accent{border-top:3px solid var(--accent-2)}
+.afta-deck .tag{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;font-family:var(--font-mono);font-size:12px;background:var(--surface-2);border:1px solid var(--border-strong);color:var(--text-2)}
+.afta-deck .agenda-row{display:flex;align-items:baseline;gap:24px;padding:18px 0;border-bottom:1px dashed var(--border-strong);font-family:var(--font-mono)}
+.afta-deck .agenda-row .num{color:var(--accent-2);flex:none;width:48px;font-weight:700}
+.afta-deck .agenda-row .t{color:var(--text-1);font-size:22px;flex:1;font-family:var(--font-sans);font-weight:600}
+.afta-deck .agenda-row .d{color:var(--text-3);font-size:13px}
+.afta-deck .speaker{display:flex;align-items:center;gap:14px;margin-top:28px}
+.afta-deck .speaker .av{width:56px;height:56px;background:var(--grad)}
+.afta-deck .speaker b{display:block;color:var(--text-1);font-size:18px}
+.afta-deck .speaker span{color:var(--text-3);font-size:13px;font-family:var(--font-mono)}
+.afta-deck .lede{color:var(--text-2)}
+.afta-deck .section-div{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.afta-deck .section-div h2{font-size:72px;font-weight:700;letter-spacing:-.03em}
+.afta-deck .kpi-val{font-size:48px;font-weight:800;color:var(--accent-2);line-height:1.1}
+.afta-deck .kpi-label{font-size:13px;color:var(--text-3);font-family:var(--font-mono);margin-top:4px}
+.afta-deck .table-wrap{overflow:auto;max-height:420px}
+.afta-deck .afta-table{width:100%;border-collapse:collapse;font-size:15px}
+.afta-deck .afta-table th{background:var(--accent);color:#fff;padding:10px 14px;text-align:left;font-family:var(--font-mono);font-size:13px;font-weight:600}
+.afta-deck .afta-table td{padding:9px 14px;border-bottom:1px solid var(--border);font-size:14px}
+.afta-deck .afta-table tr:nth-child(even) td{background:var(--surface-2)}
+.afta-deck .innov-card{text-align:center}
+.afta-deck .innov-card h4{color:var(--accent-2);margin-bottom:4px}
+.afta-deck .innov-num{font-size:56px;font-weight:900;color:var(--accent);line-height:1;display:block}
+.afta-deck div[id^="mermaid-"]{overflow:hidden;display:flex;align-items:center;justify-content:center}
+.afta-deck div[id^="mermaid-"] svg{max-width:100%;max-height:420px;width:auto!important;height:auto!important}
+</style>
+</head>
+<body class="afta-deck" data-themes="engineering-whiteprint,corporate-clean,academic-paper,minimal-white,blueprint" data-theme-base="html-ppt-skill/assets/themes/">
+<div class="deck">
+
+<!-- ═══════════ 1. COVER ═══════════ -->
+<section class="slide" data-title="Cover">
+  <p class="kicker">技术分享 · AIoT 嵌入式系统</p>
+  <h1 class="h1 anim-fade-up" data-anim="fade-up">AFTA<br>智能门禁系统</h1>
+  <p class="lede mt-m">AI-Powered Face &amp; Temperature Access ——<br>基于 STM32 与 PC 上位机联动的 AI 人脸识别门禁系统</p>
+  <div class="speaker">
+    <div class="av"></div>
+    <div><b>滇池学院 · 人工智能3班1组</b><span>黄芳若宇 · 孙仲才 · 余俊毅 · 林秋萌 &nbsp;|&nbsp; 10 min</span></div>
+  </div>
+  <div class="deck-footer"><span class="mono">#AI #FaceRecognition #STM32 #Embedded</span><span class="slide-number" data-current="1" data-total="17"></span></div>
+  <div class="notes">大家好，我是人工智能3班1组的黄芳若宇。今天给大家分享我们小组做的 AFTA 智能门禁系统——一个融合了人脸识别、红外测温和分级权限管理的嵌入式 AI 项目。</div>
+</section>
+
+<!-- ═══════════ 2. AGENDA ═══════════ -->
+<section class="slide" data-title="Agenda">
+  <p class="kicker">大纲</p>
+  <h2 class="h2" data-anim="fade-up">今天的路线图</h2>
+  <div class="stack mt-l">
+    <div class="agenda-row"><span class="num">01</span><span class="t">项目概述 — 为什么做这个门禁系统</span><span class="d">~1min</span></div>
+    <div class="agenda-row"><span class="num">02</span><span class="t">系统架构 — STM32 + PC 双端联动</span><span class="d">~1.5min</span></div>
+    <div class="agenda-row"><span class="num">03</span><span class="t">核心亮点 ⭐ — 人脸检测四级降级 + 识别两级递进</span><span class="d">~2min</span></div>
+    <div class="agenda-row"><span class="num">04</span><span class="t">硬件设计 — 8 个外设完整映射</span><span class="d">~1min</span></div>
+    <div class="agenda-row"><span class="num">05</span><span class="t">通信协议 — 8 字节帧 + printf 文本行</span><span class="d">~1min</span></div>
+    <div class="agenda-row"><span class="num">06</span><span class="t">安全机制 ⭐ — 防撬 + 防尾随 + 分级权限</span><span class="d">~2min</span></div>
+    <div class="agenda-row"><span class="num">07</span><span class="t">总结与展望 · Q&amp;A</span><span class="d">~1.5min</span></div>
+  </div>
+  <div class="notes">我会按照这个路线：先讲项目背景和行业痛点，然后介绍整体架构，接下来是两大核心亮点——人脸检测和识别的多级降级策略，以及安全机制。硬件和通信协议会快速过一遍，最后总结展望。</div>
+</section>
+
+<!-- ═══════════ 3. PAIN POINTS ═══════════ -->
+<section class="slide" data-title="行业痛点">
+  <p class="kicker">背景</p>
+  <h2 class="h2" data-anim="fade-up">传统门禁的三大痛点</h2>
+  <div class="grid g3 mt-l" data-anim-target>
+    <div class="card card-accent">
+      <h4>🔑 身份伪造</h4>
+      <p class="dim mt-s">IC 卡可复制、密码可泄露，无法确保"人证合一"。指纹可被硅胶膜骗过。</p>
+      <span class="tag mt-m">核心问题：你是谁？</span>
+    </div>
+    <div class="card card-accent">
+      <h4>🌡 缺乏健康筛查</h4>
+      <p class="dim mt-s">人工测温效率低、接触式风险高、记录靠纸质无法追溯。</p>
+      <span class="tag mt-m">核心问题：你健康吗？</span>
+    </div>
+    <div class="card card-accent">
+      <h4>📋 记录不可追溯</h4>
+      <p class="dim mt-s">安全事件发生后，谁进过这个门？什么时间？查不到精确审计链。</p>
+      <span class="tag mt-m">核心问题：怎么证明？</span>
+    </div>
+  </div>
+  <p class="lede mt-l"><strong>AFTA 定位</strong>：人脸 + 体温 + 权限三重核验 → 完整安全通行闭环</p>
+  <div class="notes">门禁系统是安防第一关。传统方案有三个致命弱点——身份可以被伪造、体温没人测或者说测了也没记录、事后查不到谁进过。我们做的 AFTA 就是用 AI 一次性解决这三个问题。</div>
+</section>
+
+<!-- ═══════════ 4. KPI ═══════════ -->
+<section class="slide" data-title="核心指标">
+  <p class="kicker">指标</p>
+  <h2 class="h2" data-anim="fade-up">系统核心性能</h2>
+  <div class="grid g4 mt-l" style="text-align:center">
+    <div class="card"><div class="kpi-val">&le; 50cm</div><div class="kpi-label">人脸检测距离</div></div>
+    <div class="card"><div class="kpi-val">&plusmn;0.5&deg;C</div><div class="kpi-label">体温检测精度 (MLX90614)</div></div>
+    <div class="card"><div class="kpi-val">&lt; 3s</div><div class="kpi-label">端到端响应时间</div></div>
+    <div class="card"><div class="kpi-val">&ge; 95%</div><div class="kpi-label">识别准确率 (dlib 基准)</div></div>
+  </div>
+  <div class="grid g1 mt-l" style="text-align:center">
+    <div class="card"><div class="kpi-val">1000 条</div><div class="kpi-label">通行记录容量 (CSV 持久化 + 一键导出)</div></div>
+  </div>
+  <div class="notes">这里五项关键指标：超声波触发距离小于 10 厘米触发检测，摄像头检测距离约 50 厘米。MLX90614 红外传感器精度正负 0.5 度。从触发到通行判定三秒以内——这包含了人脸检测、识别、串口通信、体温读取的全链路。dlib 128 维 embedding 的准确率在 LFW 基准上是 99%以上。CSV 最多存一千条，可以一键导出。</div>
+</section>
+
+<!-- ═══════════ 5. FLOW ═══════════ -->
+<section class="slide" data-title="核心业务流程">
+  <p class="kicker">流程</p>
+  <h2 class="h2" data-anim="fade-up">一次完整通行</h2>
+  <div class="grid g2 mt-m" style="align-items:start">
+    <div>
+      <p class="lede">超声波测距为触发起点，串联<strong>人脸检测→识别→时段检查→体温检测</strong>四道关卡。任一关卡不通过即拒绝通行并记录原因。</p>
+      <div class="stack mt-m">
+        <div class="tag">HC-SR04 距离 &lt; 10cm 触发</div>
+        <div class="tag">yuNet 人脸检测 0.1s</div>
+        <div class="tag">dlib 128-d embedding 匹配</div>
+        <div class="tag">时段权限校验</div>
+        <div class="tag">MLX90614 红外测温 &lt; 37.3°C</div>
+        <div class="tag">SG90 开门 5s → 自动关门</div>
+      </div>
+    </div>
+    <div id="mermaid-flow"></div>
+  </div>
+  <div class="notes">通行流程从超声波测距开始——有人靠近到十厘米以内就触发。然后摄像头启动人脸检测，检测到人脸后做识别匹配，查人员库。接着检查这个人当前时间允不允许通行，最后红外测温。全部通过才开舵机，五秒后自动关门。每一条拒绝路径都有明确的失败原因记录，方便事后审计。</div>
+</section>
+
+<!-- ═══════════ 6. ARCHITECTURE ═══════════ -->
+<section class="slide" data-title="系统架构">
+  <p class="kicker">架构</p>
+  <h2 class="h2" data-anim="fade-up">STM32 + PC 双端异构协同</h2>
+  <div class="grid g2 mt-m" style="align-items:start">
+    <div>
+      <p class="lede">上位机 (Python) 做 <strong>AI 推理 + 业务调度</strong>，下位机 (STM32F103) 做<strong>硬实时传感器采集 + 执行器控制</strong>。UART 115200 8N1 松耦合通信，两端独立升级互不影响。</p>
+      <div class="stack mt-m">
+        <span class="tag">PC: app_gui.py / yolo_detector / face_db / serial_protocol</span>
+        <span class="tag">STM32: main.c / SMBus / TIM3 EXTI / TIM2 PWM / GPIO 位带</span>
+        <span class="tag">外设: MLX90614 · HC-SR04 · SG90 · WS2812 · SSD1306 · 防撬 · 蜂鸣器 · CH340G</span>
+      </div>
+    </div>
+    <div id="mermaid-arch"></div>
+  </div>
+  <div class="notes">系统架构的核心思想是各取所长。STM32 做硬实时——微秒级的 PWM 控制舵机、超声波时序、SMBus 通信。PC 做 AI 推理——深度学习人脸检测和识别。两者通过串口通信，两端松耦合，升级 PC 端 AI 模型完全不影响 STM32 固件。</div>
+</section>
+
+<!-- ═══════════ 7. DETECTION ═══════════ -->
+<section class="slide" data-title="人脸检测：四级降级">
+  <p class="kicker">核心亮点 ⭐</p>
+  <h2 class="h2" data-anim="fade-up">人脸检测：四级自动降级</h2>
+  <div class="grid g2 mt-m" style="align-items:start">
+    <div>
+      <p class="lede">按优先级依次尝试，每一级失败自动回退到下一级。保证从完整深度学习环境到零外部依赖均可运行。</p>
+      <div class="stack mt-m">
+        <div class="tag">① yuNet ONNX — OpenCV FaceDetectorYN · 首选</div>
+        <div class="tag">② YOLOX PyTorch — yolox_s.pth</div>
+        <div class="tag">③ YOLOX ONNX — onnxruntime</div>
+        <div class="tag">④ Haar Cascade + 运动检测 — 零外部依赖兜底</div>
+      </div>
+    </div>
+    <div id="mermaid-detect"></div>
+  </div>
+  <div class="notes">这是我们的第一个核心亮点。FaceDetector 初始化时按优先级自动选引擎——先尝试 yuNet，加载失败就 YOLOX，再失败就 ONNX Runtime，最后用 Haar 级联加运动检测做兜底。上层业务代码完全不知道底层切换了检测引擎，零感知。</div>
+</section>
+
+<!-- ═══════════ 8. RECOGNITION ═══════════ -->
+<section class="slide" data-title="人脸识别：两级递进">
+  <p class="kicker">核心亮点 ⭐</p>
+  <h2 class="h2" data-anim="fade-up">人脸识别：两级递进匹配</h2>
+  <div class="grid g2 mt-m" style="align-items:start">
+    <div>
+      <p class="lede">检测到人脸 ROI 后，按精度从高到低匹配。两级均不可用即返回 Unknown。</p>
+      <div class="stack mt-m">
+        <div class="tag">① dlib 128-d embedding — 欧氏距离 &lt; 0.6</div>
+        <div class="tag">② 区域 LBPH 8×8 网格 — 卡方距离 → 置信度 &gt; 0.55</div>
+      </div>
+      <div class="card card-accent mt-m">
+        <h4>工程亮点</h4>
+        <p class="dim" style="font-size:13px">dlib 编码失败的人自动保留灰度图做 LBPH 后备；imdecode 替代 imread 解决 CJK 文件名问题；每 5 帧执行一次匹配降低 CPU 占用</p>
+      </div>
+    </div>
+    <div id="mermaid-recog"></div>
+  </div>
+  <div class="notes">识别是两级递进。第一级用 dlib 的 128 维 face embedding，欧氏距离小于零点六就算匹配——这是目前精度最高的方案。如果没装 face_recognition 库或者照片太模糊 dlib 提取不到特征，自动回退到第二级——区域 LBPH。把一百乘一百的人脸切成八乘八网格，每个 cell 算 59 维均匀 LBP 直方图，拼接成 3776 维特征向量用卡方距离比。阈值零点五五。</div>
+</section>
+
+<!-- ═══════════ 9. SECTION DIVIDER ═══════════ -->
+<section class="slide section-div" data-title="硬件与通信">
+  <div>
+    <p class="kicker" style="font-size:16px">Part 2</p>
+    <h2 class="h2">硬件与通信</h2>
+    <p class="lede" style="margin:18px auto">STM32F103C8 · 8 个外设 · UART 协议栈</p>
+    <div class="divider-accent" style="margin:28px auto 0;width:120px"></div>
+  </div>
+  <div class="notes">接下来进入硬件部分。我会快速介绍 STM32 挂了哪些传感器和执行器，以及 PC 和 STM32 之间怎么通信。</div>
+</section>
+
+<!-- ═══════════ 10. HARDWARE ═══════════ -->
+<section class="slide" data-title="硬件外设映射">
+  <p class="kicker">硬件</p>
+  <h2 class="h2" data-anim="fade-up">STM32F103C8 外设资源完整映射</h2>
+  <div class="table-wrap mt-m">
+    <table class="afta-table">
+      <thead><tr><th>外设</th><th>型号</th><th>接口</th><th>引脚</th><th>关键参数</th></tr></thead>
+      <tbody>
+        <tr><td>红外测温</td><td>MLX90614</td><td>GPIO 模拟 SMBus</td><td>PA2, PA3</td><td>&plusmn;0.5&deg;C, CRC-8 PEC</td></tr>
+        <tr><td>超声波</td><td>HC-SR04</td><td>TIM3 + EXTI11</td><td>PB10, PB11</td><td>10&micro;s/tick, 1.7mm 分辨率</td></tr>
+        <tr><td>舵机</td><td>SG90</td><td>TIM2_CH2 PWM</td><td>PA1</td><td>50Hz, 0.5~2.5ms</td></tr>
+        <tr><td>RGB LED</td><td>WS2812</td><td>GPIO 位带协议</td><td>PA0</td><td>GRB 24-bit</td></tr>
+        <tr><td>OLED</td><td>0.96" SSD1306</td><td>GPIO 模拟 SPI</td><td>PB8/9, PE1-3</td><td>128&times;64, 中文</td></tr>
+        <tr><td>防撬开关</td><td>微动开关 NC</td><td>GPIO 上拉输入</td><td>PB0</td><td>3 次采样防抖</td></tr>
+        <tr><td>蜂鸣器</td><td>有源</td><td>GPIO 推挽</td><td>PB1</td><td>与 LED 同步</td></tr>
+        <tr><td>串口</td><td>CH340G</td><td>USART1</td><td>PA9(TX), PA10(RX)</td><td>115200 8N1</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="notes">这张表列出了 STM32 的全部八个外设。重点看几个：MLX90614 用纯 GPIO 模拟 SMBus 时序——STM32F103 没有硬件 SMBus。HC-SR04 用定时器三加外部中断十一做微秒级计时。WS2812 是 GPIO 位带操作——必须精确控制纳秒级的信号时序。这些外设对 STM32 的资源利用非常充分。</div>
+</section>
+
+<!-- ═══════════ 11. PROTOCOL ═══════════ -->
+<section class="slide" data-title="通信协议">
+  <p class="kicker">通信</p>
+  <h2 class="h2" data-anim="fade-up">UART 非对称协议设计</h2>
+  <div class="grid g2 mt-m" style="align-items:start">
+    <div>
+      <p class="lede">下行 8 字节定长二进制帧、上行 printf 文本行。115200 8N1 无硬件流控。</p>
+      <div class="card card-accent mt-m">
+        <h4>8 字节帧结构</h4>
+        <p class="mono dim" style="font-size:13px;line-height:1.7">│ 0x55 │ CMD │ D[0] │ D[1] │ D[2] │ D[3] │ D[4] │ 0xBB │</p>
+        <div class="stack mt-s">
+          <div class="tag">CMD_READ_TEMP 0x00 → T:36.5</div>
+          <div class="tag">CMD_READ_DIST 0x01 → D:8.5</div>
+          <div class="tag">CMD_SET_RGB 0x02 → [R,G,B]</div>
+          <div class="tag">CMD_SET_SERVO 0x03 → [angle]</div>
+          <div class="tag">CMD_TAMPER_RESET 0x06</div>
+        </div>
+      </div>
+    </div>
+    <div class="terminal">
+      <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span>serial_protocol.py</span></div>
+<pre><span class="kw">def</span> <span class="fn">_parse</span>(self, line):
+    <span class="kw">for</span> pat, attr <span class="kw">in</span> self._PARSERS:
+        m = re.match(pat, line, re.IGNORECASE)
+        <span class="kw">if</span> m:
+            cb = getattr(self, attr)
+            cb(<span class="num">float</span>(m.group(<span class="num">1</span>)))
+            <span class="kw">break</span>
+
+<span class="cmt"># 示例：一次通行中的完整串口交互</span>
+<span class="cmt"># PC→STM32: [0x55 0x01 … 0xBB] // 请求距离</span>
+<span class="cmt"># STM32→PC: D:8.5               // 触发</span>
+<span class="cmt"># PC→STM32: [0x55 0x00 … 0xBB] // 请求体温</span>
+<span class="cmt"># STM32→PC: T:36.3              // 正常</span>
+<span class="cmt"># PC→STM32: [0x55 0x03 0x5A …] // 舵机 90°</span></pre>
+    </div>
+  </div>
+  <div class="notes">通信协议是非对称设计。下行——PC 发给 STM32——是八字节定长二进制帧：帧头 0x55、一字节命令码、五字节数据区、帧尾 0xBB，简单可靠。上行——STM32 回给 PC——是 printf 文本行，可以直接用串口助手看，调试友好。PC 端后台线程按换行符切分，正则匹配分派到回调，所有回调通过 root.after 安全注入 tkinter 主线程。</div>
+</section>
+
+<!-- ═══════════ 12. SECTION DIVIDER ═══════════ -->
+<section class="slide section-div" data-title="安全机制">
+  <div>
+    <p class="kicker" style="font-size:16px">Part 3</p>
+    <h2 class="h2">安全机制</h2>
+    <p class="lede" style="margin:18px auto">三纵深防御 · 物理 × 逻辑 × 行为</p>
+    <div class="divider-accent" style="margin:28px auto 0;width:120px"></div>
+  </div>
+  <div class="notes">第三部分是安全机制——这也是我们的第二个核心亮点。安全覆盖三个层次：物理防撬、逻辑权限、行为检测。</div>
+</section>
+
+<!-- ═══════════ 13. SECURITY PANORAMA ═══════════ -->
+<section class="slide" data-title="三纵深安全全景">
+  <p class="kicker">安全 ⭐</p>
+  <h2 class="h2" data-anim="fade-up">三纵深安全全景</h2>
+  <div class="grid g2 mt-m" style="align-items:start">
+    <div>
+      <div class="card card-accent mt-s">
+        <h4>物理安全层</h4>
+        <p class="dim" style="font-size:14px">PB0 NC 微动开关 → 3 次采样防抖 → 蜂鸣器 + 红灯闪烁 → 锁存报警至 CMD 0x06 复位</p>
+      </div>
+      <div class="card card-accent mt-s">
+        <h4>逻辑安全层</h4>
+        <p class="dim" style="font-size:14px">人脸识别 + 授权库 → 体温 &lt; 37.3°C → 时段权限 allow_start~allow_end → 角色分级 admin/user</p>
+      </div>
+      <div class="card card-accent mt-s">
+        <h4>行为安全层</h4>
+        <p class="dim" style="font-size:14px">尾随检测 (连续3帧多人→禁止) → 重复拒绝抑制 (同人10s不重复记录) → 超时保护 (体温请求5s → 复位)</p>
+      </div>
+    </div>
+    <div id="mermaid-security"></div>
+  </div>
+  <div class="notes">安全覆盖三个层次。物理层——设备被撬开，微动开关信号变化，固件三采样防抖确认后蜂鸣器和红灯同时报警，锁存状态只能通过上位机复位。逻辑层——身份加体温加时段三重判定。行为层——视觉多目标检测实现尾随防护，连续三帧检测到多人就触发报警。三种层次形成纵深防御。</div>
+</section>
+
+<!-- ═══════════ 14. TAMPER + TAILGATING ═══════════ -->
+<section class="slide" data-title="防撬与尾随">
+  <p class="kicker">安全 ⭐</p>
+  <h2 class="h2" data-anim="fade-up">防撬报警 + 尾随检测</h2>
+  <div class="grid g2 mt-m" style="align-items:start">
+    <div>
+      <h4>STM32 防撬固件</h4>
+      <div class="terminal mt-s">
+        <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span>main.c</span></div>
+<pre><span class="kw">if</span> (PBin(<span class="num">0</span>) == <span class="num">1</span>) {          <span class="cmt">// 检测到撬开</span>
+    debounce_cnt++;
+    <span class="kw">if</span> (debounce_cnt >= <span class="num">3</span>) {   <span class="cmt">// 3次确认→防抖</span>
+        tamper_alarm = <span class="num">1</span>;
+    }
+}
+<span class="cmt">// 报警锁存：蜂鸣器 + 红灯闪烁</span>
+<span class="cmt">// 仅 CMD 0x06 可复位</span>
+<span class="kw">if</span> (!tamper_rpt) {
+    printf(<span class="str">"TAMPER:1\r\n"</span>);
+}</pre>
+      </div>
+    </div>
+    <div>
+      <h4>PC 端尾随检测</h4>
+      <div class="terminal mt-s">
+        <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span>app_gui.py</span></div>
+<pre>face_cnt = <span class="fn">len</span>([d <span class="kw">for</span> d <span class="kw">in</span> detections
+                <span class="kw">if</span> d.confidence > <span class="num">0.3</span>])
+
+<span class="kw">if</span> face_cnt > <span class="num">1</span>:
+    self._tailgating_frame_count += <span class="num">1</span>
+<span class="kw">else</span>:
+    self._tailgating_frame_count = \
+        <span class="fn">max</span>(<span class="num">0</span>, self._tailgating_frame_count - <span class="num">1</span>)
+
+<span class="cmt"># 连续3帧多人 → 触发报警</span>
+<span class="kw">if</span> self._tailgating_frame_count >= <span class="num">3</span>:
+    self.tailgating_detected = <span class="kw">True</span></pre>
+      </div>
+      <div class="stack mt-s">
+        <div class="tag">触发阈值: 连续 3 帧 · 解除延迟: 2s · 冷却期: 5s</div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">防撬是硬件层面的——PB0 外接常闭微动开关，机箱闭合时低电平，一撬开变成高电平。为了防机械抖动，固件每两百毫秒采样一次，连续三次高才触发。报警锁存在 RAM 里，掉电会丢失，但只有上位机发 CMD 0x06 才能软件复位。尾随检测是视觉层面的——检测到多人脸且连续三帧确认就触发，有递减机制防止偶发多帧累积。</div>
+</section>
+
+<!-- ═══════════ 15. PERMISSION ═══════════ -->
+<section class="slide" data-title="分级权限">
+  <p class="kicker">安全</p>
+  <h2 class="h2" data-anim="fade-up">分级权限 + 时段控制</h2>
+  <div class="grid g2 mt-m" style="align-items:start">
+    <div>
+      <p class="lede">admin 绕时段全天通行 / user 受限 allow_start ~ allow_end。时段算法支持跨午夜。</p>
+      <div class="card card-accent mt-m">
+        <h4>时段判定</h4>
+        <div class="terminal mt-s">
+          <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span>face_db.py</span></div>
+<pre><span class="kw">def</span> <span class="fn">is_allowed_now</span>(self):
+    current_m = now.hour * <span class="num">60</span> + now.minute
+    start_m = start_h * <span class="num">60</span> + start_m
+    end_m   = end_h * <span class="num">60</span> + end_m
+    <span class="kw">if</span> end_m < start_m:          <span class="cmt"># 跨午夜</span>
+        end_m += <span class="num">24</span> * <span class="num">60</span>
+    <span class="kw">if</span> current_m < start_m:
+        current_m += <span class="num">24</span> * <span class="num">60</span>
+    <span class="kw">return</span> start_m <= current_m <= end_m</pre>
+        </div>
+      </div>
+    </div>
+    <div id="mermaid-perm"></div>
+  </div>
+  <div class="notes">权限模型很简单：管理员全天二十四小时通行，绕过时段检查。普通用户受 allow_start 到 allow_end 限制。时段算法支持跨午夜——比如晚上十点到早上六点这种场景。判断逻辑是全部换算成分钟数，如果结束分钟小于开始分钟就加二十四小时跨天处理。</div>
+</section>
+
+<!-- ═══════════ 16. SUMMARY ═══════════ -->
+<section class="slide" data-title="总结">
+  <p class="kicker">总结</p>
+  <h2 class="h2" data-anim="fade-up">五大核心创新</h2>
+  <div class="grid g5 mt-l" style="text-align:center">
+    <div class="card innov-card"><span class="innov-num">4&times;1</span><h4>四级检测降级</h4><p class="dim" style="font-size:12px">yuNet→YOLOX→ONNX→Haar 全环境可用</p></div>
+    <div class="card innov-card"><span class="innov-num">2&times;1</span><h4>两级识别递进</h4><p class="dim" style="font-size:12px">dlib embedding→LBPH 精度鲁棒兼顾</p></div>
+    <div class="card innov-card"><span class="innov-num">3D</span><h4>三纵深安全</h4><p class="dim" style="font-size:12px">物理防撬 + 逻辑权限 + 行为尾随检测</p></div>
+    <div class="card innov-card"><span class="innov-num">&lt;3s</span><h4>端到端响应</h4><p class="dim" style="font-size:12px">触发到判定三秒以内完成</p></div>
+    <div class="card innov-card"><span class="innov-num">8bit</span><h4>协议分层</h4><p class="dim" style="font-size:12px">8字节帧 + 文本行 解析简单调试友好</p></div>
+  </div>
+  <div class="grid g2 mt-l">
+    <div class="card">
+      <h4 style="color:var(--accent-2)">局限与改进方向</h4>
+      <div class="stack mt-s dim" style="font-size:14px">
+        <div>无活体检测 (照片可欺骗) → 集成眨眼检测或静默活体分类器</div>
+        <div>依赖 PC 端运行 → 探索树莓派/香橙派等边缘设备</div>
+        <div>LBPH 对光照角度敏感 → dlib embedding 已作主方案，后备仅应急</div>
+        <div>STM32 无 RTC 断电丢时钟 → 外接 DS3231 RTC 模块</div>
+      </div>
+    </div>
+    <div class="card">
+      <h4 style="color:var(--accent-2)">额外功能亮点</h4>
+      <div class="stack mt-s dim" style="font-size:14px">
+        <div>口罩检测：ONNX MobileNetV2 二分类 + HSV 颜色启发式六类回退</div>
+        <div>远程开门：管理员 GUI 面板控制，绕过识别测温流程，日志标注 [远程]</div>
+        <div>CJK 兼容：ASCII 临时拷贝 + imdecode 解决 Windows 中文路径问题</div>
+        <div>人脸录入工具：独立摄像头采集，含模糊检测 (Laplacian 方差)</div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">总结五大创新点。第一，四级检测降级保证所有环境运行——哪怕设备上没有深度学习库也不会崩溃。第二，两级识别递进兼顾精度和鲁棒性。第三，物理加逻辑加行为三纵深安全。第四，端到端三秒内完成。第五，协议分层让解析简单、调试友好。局限方面最紧迫的是没有活体检测——照片可以欺骗系统，这是我们下一阶段要解决的。</div>
+</section>
+
+<!-- ═══════════ 17. THANKS ═══════════ -->
+<section class="slide center tc" data-title="Thanks">
+  <div data-anim="fade-up">
+    <div class="mono" style="font-size:120px;color:var(--accent);font-weight:800;letter-spacing:-.04em">AFTA</div>
+    <h2 class="h2">感谢聆听</h2>
+    <p class="lede" style="margin:14px auto">AI-Powered Face &amp; Temperature Access</p>
+    <div class="stack mt-l" style="align-items:center">
+      <span class="tag">🏫 滇池学院 · 人工智能3班1组</span>
+      <span class="tag">👥 黄芳若宇 · 孙仲才 · 余俊毅 · 林秋萌</span>
+      <span class="tag">💻 github: AFTA 智能门禁系统 v1.0</span>
+      <span class="tag">📄 完整报告: PRESENTATION_REPORT.html</span>
+    </div>
+    <div style="margin-top:32px">
+      <span class="mono" style="font-size:80px;color:var(--accent);font-weight:800">?</span>
+      <p class="dim" style="margin-top:8px">欢迎提问与交流</p>
+    </div>
+  </div>
+  <div class="notes">以上是 AFTA 智能门禁系统的全部分享内容。我们这个系统从硬件传感器到 AI 推理搭建了完整闭环，核心亮点是四级检测降级加两级识别递进，以及三纵深安全机制。欢迎大家提问和交流！</div>
+</section>
+
+</div>
+<!-- ═══════════ SCRIPTS ═══════════ -->
+<script src="html-ppt-skill/assets/runtime.js"></script>
+<script>
+(function() {
+var _seq = 0;
+function loadMermaid() {
+  var s = document.createElement("script");
+  s.src = "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js";
+  s.onload = function() {
+    mermaid.initialize({
+      startOnLoad: false, theme: "base", securityLevel: "loose",
+      fontFamily: "var(--ra-font-mono, monospace)",
+      themeVariables: {
+        primaryColor:"#f4f7fb",primaryTextColor:"#0a1e46",primaryBorderColor:"#0a1e46",
+        lineColor:"#8090a8",secondaryColor:"#ffffff",tertiaryColor:"#f8fafc",
+        background:"#ffffff",mainBkg:"#ffffff",nodeBorder:"#0a1e46",
+        clusterBkg:"#f4f7fb",clusterBorder:"#0a1e46",titleColor:"#0a1e46",
+        edgeLabelBackground:"#ffffff",nodeTextColor:"#0a1e46"
+      }
+    });
+    renderAll();
+  };
+  document.head.appendChild(s);
+}
+
+/* --- All 6 Mermaid charts as arrays of lines (no escaping issues) --- */
+
+var CHARTS = {};
+
+CHARTS.flow = [
+"flowchart TD",
+"    A[\"人员靠近<br>HC-SR04 &lt; 10cm\"] --> B[\"启动摄像头<br>人脸检测\"]",
+"    B --> C{\"检测到人脸?\"}",
+"    C -->|\"否\"| B",
+"    C -->|\"是\"| D[\"人脸识别匹配<br>dlib embedding\"]",
+"    D --> E{\"身份在库中?\"}",
+"    E -->|\"否\"| F[\"拒绝: unknown<br>红灯 + 记录\"]",
+"    E -->|\"是\"| G{\"通行时段?\"}",
+"    G -->|\"否\"| H[\"拒绝: time_deny<br>红灯 + 记录\"]",
+"    G -->|\"是\"| I[\"MLX90614<br>红外测温\"]",
+"    I --> J{\"体温 &lt; 37.3°C?\"}",
+"    J -->|\"超温\"| K[\"拒绝: temp_deny<br>红灯 + 记录\"]",
+"    J -->|\"正常\"| L[\"通过: granted<br>绿灯 SG90开门5s<br>记录CSV\"]",
+"    L --> M[\"自动关门<br>返回待机\"]",
+"    F --> M",
+"    H --> M",
+"    K --> M"
+].join("\n");
+
+CHARTS.arch = [
+"flowchart TB",
+"    subgraph PC[\"PC / Python\"]",
+"        GUI[\"app_gui.py<br>tkinter 状态机\"]",
+"        YOLO[\"yolo_detector.py<br>人脸引擎\"]",
+"        DB_[\"face_db.py<br>人员库\"]",
+"        SERIAL[\"serial_protocol.py<br>pyserial\"]",
+"        GUI &lt;--&gt; YOLO",
+"        GUI &lt;--&gt; DB_",
+"        GUI &lt;--&gt; SERIAL",
+"    end",
+"    subgraph STM32[\"STM32F103C8\"]",
+"        MAIN[\"main.c 主循环\"]",
+"        SENSORS[\"传感器驱动\"]",
+"        ACTUATORS[\"执行器驱动\"]",
+"        MAIN --- SENSORS",
+"        MAIN --- ACTUATORS",
+"    end",
+"    subgraph HW[\"外设硬件\"]",
+"        MLX[\"MLX90614 测温\"]",
+"        HCSR[\"HC-SR04 测距\"]",
+"        SG[\"SG90 舵机\"]",
+"        LED[\"WS2812 RGB\"]",
+"        OLED[\"OLED 显示\"]",
+"        BUZZER[\"蜂鸣器+防撬\"]",
+"        CAM[\"USB 摄像头\"]",
+"    end",
+"    SERIAL &lt;==&gt;|\"UART 115200 8N1\"| MAIN",
+"    SENSORS --- MLX",
+"    SENSORS --- HCSR",
+"    ACTUATORS --- SG",
+"    ACTUATORS --- LED",
+"    ACTUATORS --- OLED",
+"    ACTUATORS --- BUZZER",
+"    CAM --- GUI"
+].join("\n");
+
+CHARTS.detect = [
+"flowchart TD",
+"    START[\"FaceDetector.__init__()\"] --> YUNET[\"① yuNet ONNX<br>OpenCV FaceDetectorYN\"]",
+"    YUNET -->|\"加载成功\"| USE_YUNET[\"使用 yuNet<br>320x320 Nx15 矩阵\"]",
+"    YUNET -->|\"加载失败\"| YOLOX[\"② YOLOX PyTorch<br>yolox_s.pth\"]",
+"    YOLOX -->|\"加载成功\"| USE_YOLOX[\"使用 YOLOX<br>letterbox 640x640\"]",
+"    YOLOX -->|\"加载失败\"| ONNX[\"③ YOLOX ONNX<br>onnxruntime 推理\"]",
+"    ONNX -->|\"加载成功\"| USE_ONNX[\"使用 ONNX Runtime\"]",
+"    ONNX -->|\"加载失败\"| DEMO[\"④ Demo 模式<br>Haar Cascade + 运动检测\"]",
+"    DEMO --> USE_DEMO[\"零外部依赖<br>所有环境可用\"]"
+].join("\n");
+
+CHARTS.recog = [
+"flowchart TD",
+"    ROI[\"检测到人脸 ROI\"] --> TIER1{\"① dlib embedding?\"}",
+"    TIER1 -->|\"可用\"| EMB[\"128-d 特征向量\"]",
+"    EMB --> EUC{\"欧氏距离 &lt; 0.6?\"}",
+"    EUC -->|\"是\"| MATCH1[\"返回姓名\"]",
+"    EUC -->|\"否\"| FALLBACK",
+"    TIER1 -->|\"不可用\"| FALLBACK[\"② 区域 LBPH<br>8x8 网格\"]",
+"    FALLBACK --> LBPH[\"每 cell LBP 直方图<br>3776 维特征向量\"]",
+"    LBPH --> CHI2{\"置信度 &gt; 0.55?\"}",
+"    CHI2 -->|\"是\"| MATCH2[\"返回姓名\"]",
+"    CHI2 -->|\"否\"| UNKNOWN[\"Unknown\"]"
+].join("\n");
+
+CHARTS.security = [
+"flowchart TB",
+"    subgraph PHYSICAL[\"物理安全层\"]",
+"        TAMPER[\"防撬检测<br>PB0 NC 微动开关\"]",
+"        ALARM[\"蜂鸣器 + LED 报警\"]",
+"    end",
+"    subgraph ACCESS[\"逻辑安全层\"]",
+"        IDENTITY[\"身份核验<br>人脸 + 授权库\"]",
+"        TEMP_CHECK[\"体温筛查<br>MLX90614 &lt; 37.3C\"]",
+"        TIME_CHECK[\"时段权限<br>allow_start ~ allow_end\"]",
+"        ROLE_CHECK[\"角色分级<br>admin / user\"]",
+"    end",
+"    subgraph BEHAVIOR[\"行为安全层\"]",
+"        TAILGATING[\"尾随检测<br>连续3帧多人 禁止\"]",
+"        DUPLICATE[\"重复拒绝抑制<br>同人10s不重复记录\"]",
+"        TIMEOUT[\"超时保护<br>体温请求5s 复位\"]",
+"    end",
+"    PHYSICAL --> ACCESS",
+"    ACCESS --> BEHAVIOR",
+"    BEHAVIOR --> RESULT[\"通行判定<br>granted / denied\"]"
+].join("\n");
+
+CHARTS.perm = [
+"flowchart LR",
+"    REQ[\"通行请求\"] --> MATCH{\"人脸匹配?\"}",
+"    MATCH -->|\"未知\"| DENY1[\"拒绝: unknown\"]",
+"    MATCH -->|\"匹配\"| ROLE{\"角色检查\"}",
+"    ROLE -->|\"admin\"| BYPASS[\"绕时段限制<br>全天24h\"]",
+"    ROLE -->|\"user\"| TIME{\"时段检查\"}",
+"    TIME -->|\"时段内\"| TEMP{\"体温 &lt; 37.3C?\"}",
+"    TIME -->|\"时段外\"| DENY2[\"拒绝: time_deny\"]",
+"    BYPASS --> TEMP",
+"    TEMP -->|\"正常\"| GRANT[\"通行授权\"]",
+"    TEMP -->|\"超温\"| DENY3[\"拒绝: temp_deny\"]"
+].join("\n");
+
+var MAP = {
+  "mermaid-flow": CHARTS.flow,
+  "mermaid-arch": CHARTS.arch,
+  "mermaid-detect": CHARTS.detect,
+  "mermaid-recog": CHARTS.recog,
+  "mermaid-security": CHARTS.security,
+  "mermaid-perm": CHARTS.perm
+};
+
+function renderAll() {
+  Object.keys(MAP).forEach(function(id) {
+    var el = document.getElementById(id);
+    if (!el || el.dataset.rendered === "1") return;
+    el.dataset.rendered = "1";
+    var rid = "m-" + (++_seq).toString(36);
+    mermaid.render(rid + "-svg", MAP[id]).then(function(r) {
+      el.innerHTML = r.svg;
+    }).catch(function(err) {
+      el.innerHTML = "<pre style=\"color:red;font-size:10px\">" + (err.message || String(err)) + "</pre>";
+    });
+  });
+}
+
+loadMermaid();
+})();
+</script>
+</body></html>

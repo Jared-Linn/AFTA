@@ -3,7 +3,7 @@
     "person_id": "001",
     "name": "林秋萌",
     "role": "admin",
-    "image_path": "D:\\stm32\\work\\作业\\AFTA\\pc_app\\faces\\林秋萌.jpg",
+    "image_path": "faces/林秋萌.jpg",
     "allow_start": "00:00",
     "allow_end": "23:59"
   },
@@ -11,7 +11,7 @@
     "person_id": "002",
     "name": "孙仲才",
     "role": "user",
-    "image_path": "D:\\stm32\\work\\作业\\AFTA\\pc_app\\faces\\孙仲才.jpg",
+    "image_path": "faces/孙仲才.jpg",
     "allow_start": "00:00",
     "allow_end": "23:59"
   }

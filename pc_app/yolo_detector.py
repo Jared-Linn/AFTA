@@ -27,13 +27,15 @@ class FaceDetector:
         self.face_cascade = None
         self._prev_gray = None
         self._ref_faces = {}
-        self._ort_session = None
-        self._ort_inp_name = ''
-        # Try yuNet first (preferred for OpenCV 5)
+        self._ref_encodings = {}
+        self._use_face_recognition = False
+        self._yunet = None
+        # Try yuNet first (preferred — uses OpenCV's FaceDetectorYN)
         yunet_ok = self._init_yunet_ort()
         if yunet_ok:
             self._load_ref_faces()
-            self.class_names = list(self._ref_faces.keys()) or ['Unknown']
+            ref_names = list(self._ref_encodings.keys()) or list(self._ref_faces.keys())
+            self.class_names = ref_names or ['Unknown']
             self._prev_gray = None
         if not yunet_ok:
             methods = {
@@ -63,23 +65,109 @@ class FaceDetector:
                 self.face_cascade = None
         # Load reference face images
         self._load_ref_faces()
-        self.class_names = list(self._ref_faces.keys()) or ['Unknown']
+        ref_names = list(self._ref_encodings.keys()) or list(self._ref_faces.keys())
+        self.class_names = ref_names or ['Unknown']
         print('[Demo] Cascade:', 'OK' if self.face_cascade else 'NONE (OpenCV 5)')
-        print('[Demo] Faces:', list(self._ref_faces.keys()))
+        print('[Demo] Faces:', ref_names)
         if not self.face_cascade and not self._ref_faces:
             print('[Demo] Using motion detection + template matching')
 
     def _load_ref_faces(self):
+        """Load reference face images and pre-compute face encodings.
+
+        Uses face_recognition library (dlib-based) for accurate face matching.
+        Falls back to improved multi-metric comparison if not available.
+
+        Strategy:
+          1. Always load every reference image (no silent skip).
+          2. When face_recognition fails on a reference, keep its grayscale
+             fallback so that person can still be matched via LBPH.
+          3. Use cv2.imdecode (not cv2.imread) to avoid CJK filename issues
+             on Windows GBK locale.
+        """
         d = os.path.join(os.path.dirname(__file__), 'faces')
-        if os.path.exists(d):
-            for f in os.listdir(d):
-                if f.lower().endswith(('.jpg', '.png')):
+        if not os.path.exists(d):
+            return
+
+        # Collect all image files
+        img_files = [f for f in os.listdir(d) if f.lower().endswith(('.jpg', '.png'))]
+        if not img_files:
+            return
+
+        # ---- Step 1: try face_recognition (128-d embedding) ----
+        try:
+            import face_recognition  # noqa: F811
+            self._use_face_recognition = True
+            self._ref_encodings = {}
+
+            failed_names = []  # track which images dlib can't extract a face from
+            for f in img_files:
+                name = os.path.splitext(f)[0]
+                img_path = os.path.join(d, f)
+                try:
+                    img = face_recognition.load_image_file(img_path)
+                    encodings = face_recognition.face_encodings(img)
+                    if encodings:
+                        self._ref_encodings[name] = encodings[0]
+                        print('[FaceDB] Encoding OK: {}'.format(name))
+                    else:
+                        print('[FaceDB] WARNING: face_recognition found NO face in {} '
+                              '— will use fallback LBPH for this person'.format(f))
+                        failed_names.append(name)
+                except Exception as ex:
+                    print('[FaceDB] WARNING: load failed for {}: {}'.format(f, ex))
+                    failed_names.append(name)
+
+            if self._ref_encodings:
+                n_ok = len(self._ref_encodings)
+                n_total = len(img_files)
+                print('[FaceDB] Using face_recognition: {}/{} persons loaded as encoding'.format(
+                    n_ok, n_total))
+
+                # If everyone worked, we're done
+                if not failed_names:
+                    return
+                # Otherwise, also load grayscale fallbacks for the failures
+                # so matching still works for them via LBPH
+                self._ref_faces = {}
+                self._ref_faces_eq = {}
+                for f in img_files:
                     name = os.path.splitext(f)[0]
-                    with open(os.path.join(d, f), "rb") as _fb:
+                    if name in self._ref_encodings:
+                        continue  # already have a good encoding
+                    img_path = os.path.join(d, f)
+                    with open(img_path, "rb") as _fb:
                         _img_data = _fb.read()
-                    img = cv2.imdecode(np.frombuffer(_img_data, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+                    img = cv2.imdecode(np.frombuffer(_img_data, dtype=np.uint8),
+                                       cv2.IMREAD_GRAYSCALE)
                     if img is not None:
-                        self._ref_faces[name] = cv2.resize(img, (100, 100))
+                        img = cv2.resize(img, (100, 100))
+                        self._ref_faces[name] = img
+                        self._ref_faces_eq[name] = cv2.equalizeHist(img)
+                        print('[FaceDB] Grayscale fallback for: {}'.format(name))
+                if self._ref_faces:
+                    print('[FaceDB] Added {} grayscale fallbacks'.format(len(self._ref_faces)))
+                return
+        except ImportError:
+            print('[FaceDB] face_recognition not installed, using fallback')
+
+        # ---- Step 2: full grayscale fallback ----
+        self._use_face_recognition = False
+        self._ref_faces = {}
+        self._ref_faces_eq = {}  # Pre-equalized for faster matching
+        for f in img_files:
+            name = os.path.splitext(f)[0]
+            img_path = os.path.join(d, f)
+            with open(img_path, "rb") as _fb:
+                _img_data = _fb.read()
+            img = cv2.imdecode(np.frombuffer(_img_data, dtype=np.uint8),
+                               cv2.IMREAD_GRAYSCALE)
+            if img is not None:
+                img = cv2.resize(img, (100, 100))
+                self._ref_faces[name] = img
+                self._ref_faces_eq[name] = cv2.equalizeHist(img)
+        print('[FaceDB] Fallback: {} grayscale references loaded'.format(
+            len(self._ref_faces)))
 
     def _init_yolox(self):
         try:
@@ -128,6 +216,8 @@ class FaceDetector:
         return None
 
     def detect(self, frame):
+        if self._yunet is not None:
+            return self._detect_yunet_ort(frame)
         if self.mode == self.MODE_DEMO:
             return self._detect_demo(frame)
         elif self.mode == self.MODE_YOLOX:
@@ -137,87 +227,101 @@ class FaceDetector:
         return []
 
     def _init_yunet_ort(self):
-        """Initialize yuNet face detector via onnxruntime."""
+        """Initialize yuNet face detector via OpenCV FaceDetectorYN.
+
+        On Windows with CJK paths, cv2.FaceDetectorYN.create() can fail because
+        the ONNX C++ backend uses narrow-char (ANSI) file APIs that cannot
+        handle Unicode paths.  We work around this by:
+          1. Trying the original path first.
+          2. On failure, copying the model bytes to a pure‑ASCII location
+             (drive root, e.g. D:/_yunet_afta.onnx) and loading from there.
+        """
         try:
-            import onnxruntime as ort
-            import numpy as np
-            model = _os.path.join(_os.path.dirname(__file__), 'face_detection_yunet_2023mar.onnx')
+            import shutil
+            model = _os.path.join(_os.path.dirname(__file__),
+                                  'face_detection_yunet_2023mar.onnx')
             if not _os.path.exists(model):
                 print('[yuNet] Model not found:', model)
                 return False
-            self._ort_session = ort.InferenceSession(model)
-            self._ort_inp_name = self._ort_session.get_inputs()[0].name
-            print('[yuNet] ONNX Runtime session created')
+
+            model_to_load = model
+            temp_model = None
+
+            # Heuristic: does the path contain non-ASCII characters?
+            try:
+                # Force use of ASCII-safe location when path has non-ASCII chars
+                model.encode('ascii')
+            except UnicodeEncodeError:
+                # Read model bytes and write to a pure-ASCII-safe location.
+                # We try D:/ then C:/ — drive roots are the most reliable
+                # ASCII-only writable directories on CJK Windows installs.
+                with open(model, 'rb') as f:
+                    model_bytes = f.read()
+                for drive in ['D:/', 'C:/']:
+                    candidate = drive + '_yunet_afta.onnx'
+                    try:
+                        with open(candidate, 'wb') as f:
+                            f.write(model_bytes)
+                        temp_model = candidate
+                        model_to_load = temp_model
+                        print('[yuNet] Copied model to ' + candidate)
+                        break
+                    except (OSError, IOError, PermissionError):
+                        continue
+                if temp_model is None:
+                    # Last resort: try original path anyway
+                    print('[yuNet] WARNING: could not find ASCII-safe temp '
+                          'location, trying original path')
+
+            self._yunet = cv2.FaceDetectorYN.create(
+                model_to_load, "", (320, 320),
+                score_threshold=0.5,
+                nms_threshold=0.3,
+                top_k=5000
+            )
+            print('[yuNet] FaceDetectorYN created')
             return True
         except Exception as e:
             print('[yuNet] Init failed:', str(e)[:80])
+            self._yunet = None
             return False
+        finally:
+            # Clean up the temp copy if we created one
+            if 'temp_model' in dir() and temp_model and _os.path.exists(temp_model):
+                try:
+                    _os.remove(temp_model)
+                except Exception:
+                    pass
 
     def _detect_yunet_ort(self, frame):
-        """Run yuNet face detection via onnxruntime."""
-        import numpy as np
-        import cv2
+        """Run yuNet face detection via cv2.FaceDetectorYN.
+
+        Returns:
+            List of Detection objects with matched person names.
+        """
         h, w = frame.shape[:2]
-        # Preprocess: blob with scale 1/128 and mean 127.5
-        blob = cv2.dnn.blobFromImage(frame, 1.0/128.0, (640, 640), (127.5, 127.5, 127.5), swapRB=False)
-        # Run inference
-        outputs = self._ort_session.run(None, {self._ort_inp_name: blob})
-        # Parse outputs: cls, obj, bbox, kps for strides 8, 16, 32
-        stride_names = {8: '_8', 16: '_16', 32: '_32'}
-        strides = [8, 16, 32]
-        all_boxes = []
-        for s in strides:
-            sn = stride_names[s]
-            cls = 1.0 / (1.0 + np.exp(-outputs[0 + strides.index(s)]))      # cls
-            obj = 1.0 / (1.0 + np.exp(-outputs[3 + strides.index(s)]))      # obj
-            bbox = outputs[6 + strides.index(s)]                             # bbox
-            score = np.sqrt(cls * obj)
-            keep = score.squeeze(-1) > 0.5
-            if not np.any(keep):
-                continue
-            grid_h, grid_w = 640 // s, 640 // s
-            scale_x, scale_y = w / 640.0, h / 640.0
-            for i in np.where(keep)[0]:
-                cy = i // grid_w
-                cx = i % grid_w
-                bx_val, by_val, bw_val, bh_val = bbox[0, i]
-                center_x = (cx + bx_val) * s
-                center_y = (cy + by_val) * s
-                bw_exp = np.exp(bw_val) * s
-                bh_exp = np.exp(bh_val) * s
-                x1 = int((center_x - bw_exp / 2) * scale_x)
-                y1 = int((center_y - bh_exp / 2) * scale_y)
-                x2 = int((center_x + bw_exp / 2) * scale_x)
-                y2 = int((center_y + bh_exp / 2) * scale_y)
-                conf = float(score[0, i, 0])
-                all_boxes.append((x1, y1, x2 - x1, y2 - y1, conf))
-        # NMS
+        self._yunet.setInputSize((w, h))
+        _, faces = self._yunet.detect(frame)
+
         detections = []
-        all_boxes.sort(key=lambda b: b[4], reverse=True)
-        used = [False] * len(all_boxes)
-        for i in range(len(all_boxes)):
-            if used[i]:
-                continue
-            x1, y1, bw, bh, conf = all_boxes[i]
-            used[i] = True
-            detections.append(Detection((x1, y1, bw, bh), conf, 0, 'Unknown'))
-            for j in range(i + 1, len(all_boxes)):
-                if used[j]:
+        if faces is not None:
+            # faces shape: (N, 15) — [x, y, w, h, x_re, y_re, x_le, y_le,
+            #   x_nt, y_nt, x_rcm, y_rcm, x_lcm, y_lcm, confidence]
+            for face in faces:
+                x, y, fw, fh = int(face[0]), int(face[1]), int(face[2]), int(face[3])
+                conf = float(face[14]) if face.shape[0] > 14 else float(np.max(face[4:14]))
+                # Clamp to frame bounds
+                x = max(0, x); y = max(0, y)
+                fw = min(fw, w - x); fh = min(fh, h - y)
+                if fw <= 0 or fh <= 0:
                     continue
-                x2, y2, bw2, bh2, _ = all_boxes[j]
-                # IoU
-                xi1, yi1 = max(x1, x2), max(y1, y2)
-                xi2, yi2 = min(x1+bw, x2+bw2), min(y1+bh, y2+bh2)
-                inter = max(0, xi2-xi1) * max(0, yi2-yi1)
-                union = bw*bh + bw2*bh2 - inter
-                if union > 0 and inter / union > 0.3:
-                    used[j] = True
+                detections.append(Detection((x, y, fw, fh), conf, 0, 'Unknown'))
+
         # Match faces against reference images
-        if self._ref_faces:
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        if self._ref_encodings or self._ref_faces:
             for det in detections:
-                x, y, fw, fh = det.bbox
-                face_roi = gray[y:y+fh, x:x+fw]
+                x_d, y_d, fw_d, fh_d = det.bbox
+                face_roi = frame[y_d:y_d+fh_d, x_d:x_d+fw_d]
                 if face_roi.size > 0:
                     name = self._match_face(face_roi)
                     if name != 'Unknown':
@@ -232,8 +336,8 @@ class FaceDetector:
             faces = self.face_cascade.detectMultiScale(gray, 1.1, 4, minSize=(50, 50))
             for (x, y, fw, fh) in faces:
                 name = 'Unknown'
-                if self._ref_faces:
-                    name = self._match_face(gray[y:y+fh, x:x+fw])
+                if self._ref_encodings or self._ref_faces:
+                    name = self._match_face(frame[y:y+fh, x:x+fw])  # BGR for better recognition
                 detections.append(Detection((x, y, fw, fh), 0.9, 0, name))
         if not detections and self._prev_gray is not None:
             diff = cv2.absdiff(self._prev_gray, gray)
@@ -252,9 +356,9 @@ class FaceDetector:
                 bh = min(h - by, int(sz))
                 # Try face matching on upper portion of motion region
                 name = 'visitor'
-                if self._ref_faces:
+                if self._ref_encodings or self._ref_faces:
                     face_h = max(bh // 2, 40)
-                    face_roi = gray[by:min(by+face_h, by+bh), bx:bx+bw]
+                    face_roi = frame[by:min(by+face_h, by+bh), bx:bx+bw]  # BGR
                     if face_roi.size > 0:
                         matched = self._match_face(face_roi)
                         if matched != 'Unknown':
@@ -264,19 +368,217 @@ class FaceDetector:
             self._prev_gray = gray
         return detections
 
-    def _match_face(self, face_gray):
+    def _match_face(self, face_img):
+        """Match detected face against reference faces.
+
+        Strategy:
+          1. Try face_recognition embedding match first (if available).
+          2. If that returns Unknown AND grayscale fallbacks exist, also try
+             LBPH — this covers people whose reference photo dlib can't parse.
+        """
+        if self._use_face_recognition and self._ref_encodings:
+            name = self._match_face_encoding(face_img)
+            if name != 'Unknown':
+                return name
+            # Encoding path didn't match; try grayscale fallback if we have any
+            if self._ref_faces:
+                return self._match_face_fallback(face_img)
+            return 'Unknown'
+        elif self._ref_faces:
+            return self._match_face_fallback(face_img)
+        return 'Unknown'
+
+    def _match_face_encoding(self, face_bgr):
+        """Match using face_recognition 128-d embeddings + Euclidean distance.
+
+        The face ROI is already cropped by yuNet, so we know it contains a
+        face.  Passing known_face_locations=[(0, w, h, 0)] tells dlib to
+        extract the encoding from the whole image rather than re-running the
+        HOG face-detection pass — which can miss faces on tight crops.
+        """
+        import face_recognition
+
+        if not self._ref_encodings:
+            return 'Unknown'
+
+        try:
+            # face_recognition expects RGB
+            if len(face_bgr.shape) == 2:
+                rgb = cv2.cvtColor(face_bgr, cv2.COLOR_GRAY2RGB)
+            else:
+                rgb = cv2.cvtColor(face_bgr, cv2.COLOR_BGR2RGB)
+
+            h, w = rgb.shape[:2]
+            # Tell dlib the face fills the whole image (avoids re-detection)
+            encodings = face_recognition.face_encodings(
+                rgb, known_face_locations=[(0, w, h, 0)])
+
+            if not encodings:
+                return 'Unknown'
+
+            face_encoding = encodings[0]
+            best_name = 'Unknown'
+            best_distance = 0.6  # standard face_recognition threshold
+
+            for name, ref_encoding in self._ref_encodings.items():
+                distance = np.linalg.norm(face_encoding - ref_encoding)
+                if distance < best_distance:
+                    best_distance = distance
+                    best_name = name
+
+            return best_name
+        except Exception as e:
+            print('[FaceRec] Encoding error: {}'.format(e))
+            return 'Unknown'
+
+    # ── Grid dimensions for regional LBPH ──
+    LBPH_GRID_X = 8
+    LBPH_GRID_Y = 8
+
+    def _match_face_fallback(self, face_img):
+        """Fallback: Regional LBPH (Local Binary Patterns Histogram).
+
+        Standard face-recognition approach used by OpenCV's LBPHFaceRecognizer:
+          1. Histogram equalization for lighting invariance
+          2. Divide face into N×M grid regions
+          3. Compute uniform LBP histogram per region → spatial feature vector
+          4. Compare two feature vectors via chi-square distance
+          5. Convert distance to confidence using exponential kernel
+        """
         if not self._ref_faces:
             return 'Unknown'
         try:
-            fr = cv2.resize(face_gray, (100, 100))
-            best = ('Unknown', 0.20)  # match threshold (降低以适配模板匹配低分场景)
-            for n, rf in self._ref_faces.items():
-                s = np.max(cv2.matchTemplate(fr, rf, cv2.TM_CCOEFF_NORMED))
-                if s > best[1]:
-                    best = (n, s)
-            return best[0]
+            # ── Preprocessing ──
+            if len(face_img.shape) == 3:
+                face_gray = cv2.cvtColor(face_img, cv2.COLOR_BGR2GRAY)
+            else:
+                face_gray = face_img
+
+            face_gray = cv2.equalizeHist(face_gray)
+            face_gray = cv2.resize(face_gray, (100, 100))
+
+            # Extract regional LBPH feature vector
+            query_vec = self._extract_region_lbph(face_gray)
+
+            best_name = 'Unknown'
+            best_confidence = 0.0
+            # Threshold: similarity must exceed 0.55 to count as a match
+            MIN_CONFIDENCE = 0.55
+
+            for name, ref_eq in self._ref_faces_eq.items():
+                ref_vec = self._extract_region_lbph(ref_eq)
+
+                # Chi-square distance between feature vectors
+                chi2_dist = cv2.compareHist(query_vec, ref_vec, cv2.HISTCMP_CHISQR)
+
+                # Convert distance to confidence (exponential kernel)
+                # Typical chi2 distances: same person ~0.3-0.9, different ~1.2+
+                confidence = np.exp(-chi2_dist / 0.8)
+
+                if confidence > best_confidence and confidence >= MIN_CONFIDENCE:
+                    best_confidence = confidence
+                    best_name = name
+
+            return best_name
         except Exception:
             return 'Unknown'
+
+    def _extract_region_lbph(self, gray_img):
+        """Extract regional LBPH feature vector from a 100×100 face image.
+
+        Divides the image into GRID_X × GRID_Y cells, computes a 59-bin
+        uniform LBP histogram per cell, and concatenates them into a single
+        spatially-aware feature vector.
+
+        Uniform LBP (8,1): only patterns with ≤2 bitwise transitions (58 codes
+        + 1 non-uniform bin = 59 bins) — captures edges, corners, spots.
+        """
+        h, w = gray_img.shape
+        cell_h = max(1, h // self.LBPH_GRID_Y)
+        cell_w = max(1, w // self.LBPH_GRID_X)
+
+        all_hists = []
+        for row in range(self.LBPH_GRID_Y):
+            y1 = row * cell_h
+            y2 = y1 + cell_h if row < self.LBPH_GRID_Y - 1 else h
+            for col in range(self.LBPH_GRID_X):
+                x1 = col * cell_w
+                x2 = x1 + cell_w if col < self.LBPH_GRID_X - 1 else w
+                cell = gray_img[y1:y2, x1:x2]
+                hist = self._uniform_lbp_hist(cell)
+                all_hists.append(hist)
+
+        # Concatenate into one long feature vector
+        feature_vec = np.concatenate(all_hists).astype(np.float32)
+        # Normalize to [0, 1]
+        total = feature_vec.sum()
+        if total > 0:
+            feature_vec /= total
+        return feature_vec
+
+    @staticmethod
+    def _uniform_lbp_hist(cell):
+        """Compute 59-bin uniform LBP histogram for a single image cell.
+
+        Uses LBP(8,1): 8 sampling points on a circle of radius 1.
+        A pattern is "uniform" if it has ≤2 bitwise 0↔1 transitions.
+        Of 256 possible 8-bit patterns, 58 are uniform + 1 bin for all
+        non-uniform patterns = 59 bins.
+        """
+        h, w = cell.shape
+        if h < 3 or w < 3:
+            return np.zeros(59, dtype=np.float32)
+
+        # 8 neighbours at radius 1
+        offsets = [(-1,-1), (-1,0), (-1,1), (0,1), (1,1), (1,0), (1,-1), (0,-1)]
+
+        # Pad cell to handle borders (replicate edge)
+        padded = np.pad(cell, 1, mode='edge')
+        center = padded[1:-1, 1:-1]
+
+        # Build LBP codes: bit k is 1 if neighbour ≥ center
+        lbp = np.zeros_like(center, dtype=np.uint8)
+        for k, (dy, dx) in enumerate(offsets):
+            neighbour = padded[1+dy:1+dy+h, 1+dx:1+dx+w]
+            lbp |= ((neighbour >= center).astype(np.uint8) << k)
+
+        # Map 256 LBP codes → 59 uniform bins
+        # Precomputed lookup table for uniform patterns
+        uniform59 = FaceDetector._get_uniform_lbp_table()
+        mapped = uniform59[lbp]
+
+        hist = cv2.calcHist([mapped.astype(np.uint8)], [0], None, [59], [0, 59])
+        cv2.normalize(hist, hist, 0, 1, cv2.NORM_MINMAX)
+        return hist.flatten().astype(np.float32)
+
+    _UNIFORM_LBP_TABLE = None
+
+    @staticmethod
+    def _get_uniform_lbp_table():
+        """Build 256→59 uniform-LBP lookup table (cached)."""
+        if FaceDetector._UNIFORM_LBP_TABLE is not None:
+            return FaceDetector._UNIFORM_LBP_TABLE
+
+        table = np.zeros(256, dtype=np.uint8)
+        next_bin = 0
+        for i in range(256):
+            # Count bitwise transitions in circular 8-bit pattern
+            transitions = 0
+            for bit in range(8):
+                a = (i >> bit) & 1
+                b = (i >> ((bit + 1) % 8)) & 1
+                if a != b:
+                    transitions += 1
+            if transitions <= 2:
+                # Uniform pattern → assign next available bin
+                table[i] = next_bin
+                next_bin += 1
+            else:
+                # Non-uniform → bin 58 (last bin)
+                table[i] = 58
+
+        FaceDetector._UNIFORM_LBP_TABLE = table
+        return table
 
 
 
@@ -359,7 +661,12 @@ class FaceDetector:
     def get_best_detection(self, detections):
         if not detections:
             return None
-        return max(detections, key=lambda d: d.confidence)
+        # Filter out motion-noise detections and low-confidence junk
+        valid = [d for d in detections
+                 if d.person_name != 'visitor' and d.confidence > 0.5]
+        if not valid:
+            return None
+        return max(valid, key=lambda d: d.confidence)
 
     def draw_detections(self, frame, detections):
         for det in detections:

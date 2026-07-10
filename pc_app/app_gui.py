@@ -12,12 +12,13 @@ from face_db import FaceDatabase
 from record_log import RecordLog, PassRecord
 from yolo_detector import FaceDetector, Detection
 
+from mask_detector import MaskDetector
 
 class AccessControlGUI:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("AI人脸核验测温门禁系统 - 滇池学院")
-        self.root.geometry("1100x760")
+        self.root.geometry("1200x760")
         self.root.minsize(800, 600)
 
         self.serial = SerialProtocol()
@@ -26,6 +27,8 @@ class AccessControlGUI:
         self.detector = FaceDetector(mode="demo")
         self.camera = None
         self.camera_running = False
+        self.mask_detector = MaskDetector()
+        self.tamper_alarm = False
 
         self.current_temp = 0.0
         self.current_distance = 0.0
@@ -38,10 +41,37 @@ class AccessControlGUI:
         self._close_id = None
         self.tailgating_detected = False
         self._poll_id = None
+        self._verifying_timeout_id = None
+        self._temp_requested = False
+
+        # Mask detection caching
+        self._mask_ok = True
+        self._mask_conf = 0.0
+        self._mask_enabled = True
+
+        # Face match throttling: only match every N frames
+        self._match_frame_counter = 0
+        self._cached_name = "Unknown"
+
+        # Anti-tailgating with debounce
+        self._tailgating_frame_count = 0
+        self._tailgating_cooldown_id = None
+
+        # Log throttling: suppress duplicate rejections
+        self._last_reject_time = {}  # {person_name: timestamp}
+
+        # Camera health
+        self._cam_fail_count = 0
+        self._cam_reconnecting = False
+
+        # Timer reentrancy guards
+        self._processing_frame = False
+        self._polling = False
 
         self.serial.on_temp = self._on_temp
         self.serial.on_distance = self._on_distance
         self.serial.on_line = self._on_serial_line
+        self.serial.on_tamper = self._on_tamper
 
         self._build_ui()
         self._start_distance_polling()
@@ -77,6 +107,8 @@ class AccessControlGUI:
 
         self.lbl_door = ttk.Label(top, text="🚪 关闭", font=("", 11, "bold"), foreground="#555")
         self.lbl_door.pack(side=tk.LEFT, padx=10)
+        self.lbl_tamper = ttk.Label(top, text="🔓 正常", font=("", 11), foreground="#2a2")
+        self.lbl_tamper.pack(side=tk.LEFT, padx=10)
 
         main = ttk.Frame(self.root)
         main.pack(fill=tk.BOTH, expand=True, padx=5, pady=2)
@@ -89,7 +121,7 @@ class AccessControlGUI:
         self._cam_tk_img = ImageTk.PhotoImage(placeholder)
         self.cam_label.configure(image=self._cam_tk_img)
 
-        right = ttk.Frame(main, width=280)
+        right = ttk.Frame(main, width=300)
         right.pack(side=tk.RIGHT, fill=tk.Y, padx=(5, 0))
         right.pack_propagate(False)
 
@@ -136,6 +168,23 @@ class AccessControlGUI:
         self.btn_enroll = ttk.Button(row4, text="📷 录入人脸", command=self._launch_enroll)
         self.btn_enroll.pack(side=tk.LEFT, padx=2)
         self.btn_sim_reject.pack(side=tk.LEFT, padx=2)
+
+        # Remote control + alarm
+        row5 = ttk.Frame(ctrl_inner)
+        row5.pack(fill=tk.X, pady=1)
+        self.btn_remote_open = ttk.Button(row5, text="🔑 远程开门", command=self._on_remote_door_open)
+        self.btn_remote_open.pack(side=tk.LEFT, padx=2)
+        self.btn_remote_close = ttk.Button(row5, text="🔑 远程关门", command=self._on_remote_door_close)
+        self.btn_remote_close.pack(side=tk.LEFT, padx=2)
+        self.btn_alarm_reset = ttk.Button(row5, text="🔕 复位报警", command=self._on_alarm_reset)
+        self.btn_alarm_reset.pack(side=tk.LEFT, padx=2)
+
+        # Mask detection toggle
+        row6 = ttk.Frame(ctrl_inner)
+        row6.pack(fill=tk.X, pady=1)
+        self.var_mask_enable = tk.BooleanVar(value=True)
+        self.chk_mask = ttk.Checkbutton(row6, text="😷 口罩检测", variable=self.var_mask_enable, command=self._on_mask_toggle)
+        self.chk_mask.pack(side=tk.LEFT, padx=2)
 
         # Bottom: records + log side by side
         bottom_frame = ttk.Frame(self.root)
@@ -215,27 +264,91 @@ class AccessControlGUI:
             self.camera.release()
             self.camera = None
 
+    def _reconnect_camera(self):
+        """Attempt to reconnect the camera after failure."""
+        if self._cam_reconnecting:
+            return
+        self._cam_reconnecting = True
+        self._cam_fail_count = 0
+        self.stop_camera()
+        self._log("[摄像头] 正在重连...")
+        self.root.after(1000, self._do_reconnect)
+
+    def _do_reconnect(self):
+        try:
+            self.camera = cv2.VideoCapture(0)
+            if self.camera.isOpened():
+                self.camera_running = True
+                self._cam_reconnecting = False
+                self._log("[摄像头] 重连成功")
+            else:
+                self.camera = None
+                self._cam_reconnecting = False
+                self._log("[摄像头] 重连失败，3秒后重试...")
+                self.root.after(3000, self._reconnect_camera)
+        except Exception as e:
+            self._cam_reconnecting = False
+            self._log("[摄像头] 重连异常: {}".format(e))
+
     def _process_frame(self):
         if not self.camera_running or self.camera is None:
+            return
+        if self._cam_reconnecting:
             return
         try:
             ret, frame = self.camera.read()
             if not ret:
+                self._cam_fail_count += 1
+                if self._cam_fail_count >= 5:
+                    self._log("[摄像头] 连续读取失败，尝试重连...")
+                    self._reconnect_camera()
                 return
+            self._cam_fail_count = 0
             detections = self.detector.detect(frame)
-            # 防尾随: 检测到多张人脸时报警
+
+            # Face matching throttling: only run full match every 5 frames
+            self._match_frame_counter += 1
+            do_match = (self._match_frame_counter % 5 == 0)
+            if do_match and detections:
+                best = self.detector.get_best_detection(detections)
+                if best:
+                    self._cached_name = best.person_name
+            best_name = self._cached_name
+
+            # Mask detection: check the best detected face for mask
+            self._mask_ok = True
+            self._mask_conf = 0.0
+            if detections:
+                best_det = self.detector.get_best_detection(detections)
+                if best_det:
+                    x, y, fw, fh = best_det.bbox
+                    face_roi = frame[y:y+fh, x:x+fw]
+                    if face_roi.size > 0:
+                        self._mask_ok, self._mask_conf = self.mask_detector.predict(face_roi)
+
+            # Anti-tailgating with debounce: require N consecutive multi-face frames
             face_cnt = len([d for d in detections if d.confidence > 0.3])
-            if face_cnt > 1 and self.current_distance > 0 and self.current_distance < 60:
-                if not self.tailgating_detected:
-                    self.tailgating_detected = True
-                    self.root.after(0, self._on_tailgating_detected)
-            elif face_cnt <= 1:
-                self.tailgating_detected = False
-            best = self.detector.get_best_detection(detections)
-            if best and best.confidence > 0.3:
-                self.last_detected_name = best.person_name
-                if best.person_name != "Unknown" and self.access_status in ("idle", "detecting"):
-                    self._start_access(best.person_name)
+            if face_cnt > 1:
+                self._tailgating_frame_count += 1
+            else:
+                self._tailgating_frame_count = max(0, self._tailgating_frame_count - 1)
+
+            # Trigger tailgating after 3 consecutive multi-face frames
+            if self._tailgating_frame_count >= 3 and not self.tailgating_detected:
+                self.tailgating_detected = True
+                self.root.after(0, self._on_tailgating_detected)
+                # Start 5s cooldown to prevent repeated triggers
+                if self._tailgating_cooldown_id:
+                    self.root.after_cancel(self._tailgating_cooldown_id)
+                self._tailgating_cooldown_id = self.root.after(
+                    5000, self._clear_tailgating_cooldown)
+            # Clear tailgating after 2s of single-face (debounce exit)
+            elif face_cnt <= 1 and self.tailgating_detected:
+                if self._tailgating_frame_count <= 0:
+                    self.root.after(2000, self._clear_tailgating)
+
+            if best_name != "Unknown" and self.access_status == "detecting":
+                self._start_access(best_name)
             frame = self.detector.draw_detections(frame, detections)
             self._draw_overlay(frame)
             frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -246,8 +359,16 @@ class AccessControlGUI:
                 frame_rgb = cv2.resize(frame_rgb, (max_w, int(h * r)))
             self._cam_tk_img = ImageTk.PhotoImage(Image.fromarray(frame_rgb))
             self.cam_label.configure(image=self._cam_tk_img)
-        except Exception:
-            pass
+        except cv2.error as e:
+            self._log("[OpenCV] 错误: {}".format(e))
+            self._cam_fail_count += 1
+            if self._cam_fail_count >= 5:
+                self._log("[摄像头] OpenCV错误连续发生，尝试重连...")
+                self._reconnect_camera()
+        except Exception as e:
+            self._log("[摄像头] 异常: {}".format(e))
+            import traceback
+            self._log(traceback.format_exc())
 
     def _draw_overlay(self, frame):
         lines = [
@@ -255,6 +376,8 @@ class AccessControlGUI:
             "Dist: {:.0f}cm".format(self.current_distance) if self.current_distance > 0 else "Dist: --cm",
             "Door: " + self.door_state.upper(),
             "Status: " + self.access_status.upper(),
+            "Mask: {} ({:.0f}%)".format("Yes" if self._mask_ok else "No", self._mask_conf * 100),
+            "Mask Detect: " + ("ON" if self._mask_enabled else "OFF"),
         ]
         for i, line in enumerate(lines):
             cv2.putText(frame, line, (10, 25 + i * 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
@@ -263,11 +386,17 @@ class AccessControlGUI:
         self._poll_distance()
 
     def _poll_distance(self):
-        if not self.serial.is_connected:
-            self._poll_id = self.root.after(500, self._poll_distance)
+        if self._polling:
             return
-        self.serial.read_distance()
-        self._poll_id = self.root.after(500, self._poll_distance)
+        self._polling = True
+        try:
+            if not self.serial.is_connected:
+                self._poll_id = self.root.after(500, self._poll_distance)
+                return
+            self.serial.read_distance()
+            self._poll_id = self.root.after(500, self._poll_distance)
+        finally:
+            self._polling = False
 
     def _start_access(self, person_name):
         if self.access_status not in ("idle", "detecting"):
@@ -278,6 +407,9 @@ class AccessControlGUI:
             return
         if self.tailgating_detected:
             self._access_denied(person_name, "face_reject", "防尾随触发")
+            return
+        if self._mask_enabled and not self._mask_ok:
+            self._access_denied(person_name, "face_reject", "未佩戴口罩")
             return
         if person.role != "admin" and not person.is_allowed_now():
             self._access_denied(person_name, "face_reject",
@@ -291,27 +423,40 @@ class AccessControlGUI:
         self.lbl_access_text.configure(text="核验中...")
         self.lbl_person.configure(text=person_name)
         self.current_temp = 0.0
-        self.serial.read_temp()
+        # Only send read_temp once per verification cycle
+        if not self._temp_requested:
+            self._temp_requested = True
+            self.serial.read_temp()
+        # Timeout: if no temp response in 5 seconds, reset to idle
+        if self._verifying_timeout_id:
+            self.root.after_cancel(self._verifying_timeout_id)
+        self._verifying_timeout_id = self.root.after(5000, self._on_verify_timeout)
+
+    def _on_verify_timeout(self):
+        """Temperature sensor timeout — reset to idle."""
+        self._verifying_timeout_id = None
+        if self.access_status == "verifying":
+            self._log("[超时] 温度传感器无响应，重置")
+            self._reset_access_status()
+
+    def _clear_tailgating(self):
+        """Clear tailgating flag on delayed exit."""
+        if self.tailgating_detected:
+            self.tailgating_detected = False
+            self._tailgating_frame_count = 0
+            self.serial.rgb_off()
+
+    def _clear_tailgating_cooldown(self):
+        """Clear tailgating cooldown timer."""
+        self._tailgating_cooldown_id = None
 
     def _try_access(self, person_name):
+        """Simulated access — sets a fake temp then goes through normal flow."""
         if self.access_status == "verifying":
             return
-        self.access_status = "verifying"
-        person = self.face_db.get_by_name(person_name)
-        if person is None:
-            self._access_denied(person_name, "face_reject", "未授权人员")
-            return
-        if self.tailgating_detected:
-            self._access_denied(person_name, "face_reject", "防尾随触发")
-            return
-        if person.role != "admin" and not person.is_allowed_now():
-            self._access_denied(person_name, "face_reject",
-                                "非通行时段({}-{})".format(person.allow_start, person.allow_end))
-            return
-        if self.current_temp > 0 and self.current_temp >= 37.3:
-            self._access_denied(person_name, "temp_reject", "体温异常: {:.1f}C".format(self.current_temp))
-            return
-        self._access_granted(person.name, person.role)
+        if self.current_temp <= 0:
+            self.current_temp = 36.5
+        self._start_access(person_name)
 
     def _access_granted(self, name, role):
         self.access_status = "granted"
@@ -327,10 +472,20 @@ class AccessControlGUI:
         self._log("✅ 通行通过: {} 体温{:.1f}C".format(name, self.current_temp))
         self.current_temp = 0.0
         self.last_detected_name = ""
-        self._close_id = self.root.after(3000, self._on_close_door_delayed)
+        self._close_id = self.root.after(5000, self._on_close_door_delayed)
         self.root.after(5000, self._reset_access_status)
 
     def _access_denied(self, name, reason, detail):
+        # Log throttling: don't log the same person rejection within 10s
+        # Also skip "visitor" noise from motion detection
+        if name == "visitor" or name == "Unknown":
+            return
+        now = time.time()
+        last = self._last_reject_time.get(name, 0)
+        if now - last < 10:
+            return  # Suppress duplicate rejection within 10 seconds
+        self._last_reject_time[name] = now
+
         self.access_status = "denied"
         if reason == "temp_reject":
             self.lbl_access_icon.configure(text="❌", foreground="#d22")
@@ -342,7 +497,8 @@ class AccessControlGUI:
             self.lbl_access_icon.configure(text="❌", foreground="#d22")
             self.lbl_access_text.configure(text="❌ 人脸不匹配")
             self.lbl_person.configure(text=detail)
-            self.serial.set_rgb(255, 165, 0)
+            self.serial.set_servo(0)
+            self._start_rgb_flash()
         self._log("❌ 拒绝: {} - {}".format(name, detail))
         rec = self.record_log.add(name or "Unknown", "", self.current_temp, reason, detail)
         self._add_record_to_tree(rec)
@@ -350,13 +506,18 @@ class AccessControlGUI:
 
     def _reset_access_status(self):
         self.access_status = "idle"
+        self._verifying_name = ""
+        self._temp_requested = False
+        if self._verifying_timeout_id:
+            self.root.after_cancel(self._verifying_timeout_id)
+            self._verifying_timeout_id = None
         self.lbl_access_icon.configure(text="●", foreground="#999")
         self.lbl_access_text.configure(text="等待中...")
         self.lbl_person.configure(text="")
         if self._flash_id:
             self.root.after_cancel(self._flash_id)
             self._flash_id = None
-            self.serial.rgb_off()
+        self.serial.rgb_off()
 
     def _on_close_door_delayed(self):
         if self.access_status == "granted":
@@ -364,6 +525,7 @@ class AccessControlGUI:
             self.door_state = "closed"
             self.lbl_door.configure(text="🚪 关闭", foreground="#555")
             self._log("🚪 自动关门")
+            self.serial.rgb_off()
         self._close_id = None
         self.tailgating_detected = False
 
@@ -385,13 +547,17 @@ class AccessControlGUI:
         self._flash_id = self.root.after(300, self._rgb_flash_tick)
 
     def _on_temp(self, temp):
-        self.current_temp = temp
         self.root.after(0, self._on_temp_gui, temp)
 
     def _on_temp_gui(self, temp):
+        self.current_temp = temp
         self.lbl_temp.configure(text="🌡 {:.1f}C".format(temp))
         self._log("体温: {:.1f}C".format(temp))
         if self.access_status == "verifying" and self._verifying_name:
+            # Cancel timeout since we got a response
+            if self._verifying_timeout_id:
+                self.root.after_cancel(self._verifying_timeout_id)
+                self._verifying_timeout_id = None
             person = self.face_db.get_by_name(self._verifying_name)
             if temp >= 37.3:
                 self._access_denied(self._verifying_name, "temp_reject", "体温异常: {:.1f}C".format(temp))
@@ -401,12 +567,12 @@ class AccessControlGUI:
                 self._reset_access_status()
 
     def _on_distance(self, dist):
-        self.current_distance = dist
         self.root.after(0, self._on_distance_gui, dist)
 
     def _on_distance_gui(self, dist):
+        self.current_distance = dist
         self.lbl_dist.configure(text="📏 {:.0f}cm".format(dist))
-        if 0 < dist < 50:
+        if 0 < dist < 10:
             if self.access_status == "idle":
                 self.access_status = "detecting"
                 self.lbl_access_icon.configure(text="📷", foreground="#fa0")
@@ -488,9 +654,9 @@ class AccessControlGUI:
                 if not nn: messagebox.showwarning("\u63d0\u793a","\u59d3\u540d\u4e0d\u80fd\u4e3a\u7a7a"); return
                 if self.face_db.get_by_name(nn): messagebox.showwarning("\u63d0\u793a","\u5df2\u5b58\u5728"); return
                 nr = rv.get(); ns = es.get().strip() or "00:00"; ne = ee.get().strip() or "23:59"
-                nid = "{:03d}".format(len(self.face_db.get_all())+1)
                 from face_db import PersonInfo
-                np_ = PersonInfo(nid, nn, nr, os.path.join(base_dir,"faces",nn+".jpg"), ns, ne)
+                # Use empty placeholder ID; add_person generates the correct one
+                np_ = PersonInfo("000", nn, nr, os.path.join(base_dir,"faces",nn+".jpg"), ns, ne)
                 self.face_db.add_person(np_); refresh(); w.destroy()
                 self._log("\u6dfb\u52a0: {} ({}) {}-{}".format(nn,nr,ns,ne))
             ttk.Button(w, text="\u786e\u5b9a", command=do).grid(row=5,column=0,pady=10)
@@ -555,6 +721,40 @@ class AccessControlGUI:
     def _on_serial_line_gui(self, line):
         self._log("STM32: " + line)
 
+    def _on_tamper(self, state):
+        self.root.after(0, self._on_tamper_gui, state)
+
+    def _on_tamper_gui(self, state):
+        if state == 1:
+            self.tamper_alarm = True
+            self.lbl_tamper.configure(text="🚨 防拆报警!", foreground="#d22")
+            self._log("[防拆] 设备被拆卸! 持续报警中")
+        else:
+            self.tamper_alarm = False
+            self.lbl_tamper.configure(text="🔓 正常", foreground="#2a2")
+            self._log("[防拆] 报警已解除")
+
+    def _on_alarm_reset(self):
+        self.serial.alarm_reset()
+        self._log("[防拆] 发送解除报警指令")
+
+    def _on_mask_toggle(self):
+        self._mask_enabled = self.var_mask_enable.get()
+        state = "开启" if self._mask_enabled else "关闭"
+        self._log("[口罩检测] 已{}".format(state))
+
+    def _on_remote_door_open(self):
+        self.serial.door_open()
+        self.door_state = "open"
+        self.lbl_door.configure(text="🚪 远程开启", foreground="#2a2")
+        self._log("[远程] 管理员远程开门")
+
+    def _on_remote_door_close(self):
+        self.serial.door_close()
+        self.door_state = "closed"
+        self.lbl_door.configure(text="🚪 关闭", foreground="#555")
+        self._log("[远程] 管理员远程关门")
+
     def _on_door_open(self):
         self.serial.door_open()
         self.door_state = "open"
@@ -602,7 +802,14 @@ class AccessControlGUI:
             pass
 
     def _update_timer(self):
-        self._process_frame()
+        if self._processing_frame:
+            self.root.after(50, self._update_timer)
+            return
+        self._processing_frame = True
+        try:
+            self._process_frame()
+        finally:
+            self._processing_frame = False
         self.root.after(50, self._update_timer)
 
     def _on_close(self):

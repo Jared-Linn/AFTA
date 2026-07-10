@@ -51,3 +51,11 @@ Thumbs.db
 .vscode/
 .idea/
 
+# --- Claude Code ---
+.claude/
+.agents/
+skills-lock.json
+
+# --- Embedded repos ---
+ppt/html-ppt-skill/
+

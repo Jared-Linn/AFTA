@@ -20,8 +20,11 @@ class PersonInfo:
     def is_allowed_now(self) -> bool:
         import datetime
         now = datetime.datetime.now()
-        start_h, start_m = map(int, self.allow_start.split(':'))
-        end_h, end_m = map(int, self.allow_end.split(':'))
+        try:
+            start_h, start_m = map(int, self.allow_start.split(':'))
+            end_h, end_m = map(int, self.allow_end.split(':'))
+        except (ValueError, AttributeError):
+            return True  # Allow on malformed time (fail-open is safer than fail-closed)
         current_minutes = now.hour * 60 + now.minute
         start_minutes = start_h * 60 + start_m
         end_minutes = end_h * 60 + end_m
@@ -70,7 +73,21 @@ class FaceDatabase:
             try:
                 with open(self.db_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
-                self.persons = [PersonInfo.from_dict(d) for d in data]
+                self.persons = []
+                base_dir = os.path.dirname(self.db_path)
+                for d in data:
+                    p = PersonInfo.from_dict(d)
+                    # Convert absolute legacy paths to relative paths
+                    img = p.image_path
+                    if os.path.isabs(img) and os.path.exists(img):
+                        rel = os.path.relpath(img, base_dir)
+                        p.image_path = rel.replace('\\', '/')
+                    # Resolve relative paths for existence check
+                    if not os.path.isabs(p.image_path):
+                        abs_path = os.path.join(base_dir, p.image_path)
+                        if not os.path.exists(p.image_path) and os.path.exists(abs_path):
+                            p.image_path = abs_path
+                    self.persons.append(p)
                 print(f"[FaceDB] Loaded {len(self.persons)} persons")
             except Exception as e:
                 print(f"[FaceDB] Load error: {e}")
@@ -80,11 +97,12 @@ class FaceDatabase:
     
     def _init_default(self):
         """Create default persons for demo."""
+        base_dir = os.path.dirname(__file__)
         self.persons = [
             PersonInfo("001", "林秋萌", "admin",
-                       os.path.join(os.path.dirname(__file__), "faces", "林秋萌.jpg")),
+                       os.path.join(base_dir, "faces", "林秋萌.jpg")),
             PersonInfo("002", "孙仲才", "user",
-                       os.path.join(os.path.dirname(__file__), "faces", "孙仲才.jpg")),
+                       os.path.join(base_dir, "faces", "孙仲才.jpg")),
         ]
         self.save()
     
@@ -110,6 +128,11 @@ class FaceDatabase:
         return None
     
     def add_person(self, person: PersonInfo):
+        # Generate a unique ID: max existing + 1, or "001" if empty
+        existing_ids = [int(p.person_id) for p in self.persons
+                        if p.person_id.isdigit()]
+        next_id = max(existing_ids) + 1 if existing_ids else 1
+        person.person_id = "{:03d}".format(next_id)
         self.persons.append(person)
         self.save()
     

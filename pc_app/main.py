@@ -22,7 +22,7 @@ def main():
         gui.detector = FaceDetector(mode=mode)
 
     print("[Main] Starting AI Face Recognition Access Control System")
-    mode_str = "yuNet (ONNX)" if gui.detector._ort_session is not None else mode
+    mode_str = "yuNet (FaceDetectorYN)" if gui.detector._yunet is not None else mode
     print("[Main] Detection mode:", mode_str)
     print("[Main] Authorized:", gui.face_db.get_names())
 

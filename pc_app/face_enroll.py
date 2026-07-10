@@ -11,7 +11,7 @@
   ESC : 退出
 """
 
-import cv2, os, sys, json, numpy as np
+import cv2, os, sys, json, numpy as np, datetime
 
 def put_cn(img, text, pos, size=20, color=(0,255,0)):
     from PIL import Image, ImageDraw, ImageFont
@@ -93,10 +93,25 @@ def main():
         if key == 27: break
         elif key in (ord(" "), ord("s"), ord("S")):
             roi = frame[y1:y2, x1:x2]
+            # Quality checks
+            if roi is None or roi.size == 0 or roi.shape[0] < 60 or roi.shape[1] < 60:
+                display = put_cn(display, "! 人脸区域太小或为空，请靠近摄像头", (w//2-160, h//2), 20, (0,0,255))
+                cv2.imshow("Face Enrollment - AFTA", display); cv2.waitKey(500)
+                continue
+            # Blur detection via Laplacian variance
+            roi_gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+            laplacian_var = cv2.Laplacian(roi_gray, cv2.CV_64F).var()
+            if laplacian_var < 100:
+                display = put_cn(display, "! 图像模糊(Laplacian={:.0f})，请重新拍摄".format(laplacian_var),
+                                 (w//2-180, h//2), 18, (0,165,255))
+                cv2.imshow("Face Enrollment - AFTA", display); cv2.waitKey(500)
+                continue
             os.makedirs(FACES_DIR, exist_ok=True)
             ok, buf = cv2.imencode(".jpg", roi)
-            if ok: open(pp, "wb").write(buf.tobytes())
-            cnt += 1; print("[录入]", name, "->", pp)
+            if ok:
+                with open(pp, "wb") as f_out:
+                    f_out.write(buf.tobytes())
+            cnt += 1; print("[录入]", name, "->", pp, "Laplacian={:.1f}".format(laplacian_var))
             display = put_cn(display, chr(10003)+" 已保存!", (w//2-80, h//2), 36, (0,255,0))
             cv2.imshow("Face Enrollment - AFTA", display); cv2.waitKey(500)
         elif key in (ord("n"), ord("N")):
@@ -111,10 +126,20 @@ def main():
             try:
                 s = input("  起始(HH:MM 默认00:00): ").strip() or "00:00"
                 e = input("  截止(HH:MM 默认23:59): ").strip() or "23:59"
-                if ":" in s and len(s)==5 and ":" in e and len(e)==5:
+                ok_s = True; ok_e = True
+                try:
+                    datetime.datetime.strptime(s, "%H:%M")
+                except ValueError:
+                    ok_s = False
+                try:
+                    datetime.datetime.strptime(e, "%H:%M")
+                except ValueError:
+                    ok_e = False
+                if ok_s and ok_e:
                     p["allow_start"]=s; p["allow_end"]=e; dirty=True
                     print("  [时段]", name, s+"-"+e)
-                else: print("  [错误] 格式 HH:MM")
+                else:
+                    print("  [错误] 格式 HH:MM (00:00-23:59)")
             except Exception as ex: print("  [错误]", ex)
         elif key in (ord("a"), ord("A")):
             print()
@@ -127,9 +152,11 @@ def main():
                 nr = "user" if ri!="admin" else "admin"
                 ns = input("  起始时间(默认00:00): ").strip() or "00:00"
                 ne = input("  截止时间(默认23:59): ").strip() or "23:59"
-                nid = "{:03d}".format(len(persons)+1)
+                # Auto-generate ID
+                existing = [int(p.get("person_id","0")) for p in persons if p.get("person_id","").isdigit()]
+                nid = "{:03d}".format(max(existing)+1) if existing else "001"
                 persons.append({"person_id": nid, "name": nn, "role": nr,
-                    "image_path": os.path.join(FACES_DIR, nn+".jpg"),
+                    "image_path": os.path.join("faces", nn+".jpg"),
                     "allow_start": ns, "allow_end": ne})
                 dirty = True; sel = len(persons)-1
                 print("  [添加] {} ID:{} 角色:{} 时段:{}-{}".format(nn, nid, nr, ns, ne))

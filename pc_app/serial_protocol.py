@@ -20,6 +20,8 @@ class SerialProtocol:
     CMD_SET_RGB    = 0x02
     CMD_SET_SERVO  = 0x03
     CMD_RGB_OFF    = 0x04
+    CMD_TAMPER_RESET = 0x06
+    CMD_QUERY_TAMPER  = 0x07
     
     def __init__(self):
         self.ser = None
@@ -29,7 +31,8 @@ class SerialProtocol:
         self.on_line = None
         self.on_temp = None
         self.on_distance = None
-    
+        self.on_tamper = None
+   
     @staticmethod
     def list_ports():
         return list(list_ports.comports())
@@ -88,6 +91,14 @@ class SerialProtocol:
     def rgb_off(self):
         self.send(self.CMD_RGB_OFF)
     
+    def alarm_reset(self):
+        """Reset tamper alarm on STM32."""
+        self.send(self.CMD_TAMPER_RESET)
+    
+    def query_tamper(self):
+        """Query tamper switch status."""
+        self.send(self.CMD_QUERY_TAMPER)
+    
     def door_open(self):
         self.set_servo(90)
     
@@ -119,6 +130,7 @@ class SerialProtocol:
         (r'^T[:\s]*([\d\.\-]+)',   'on_temp'),
         (r'^D2[:\s]*([\d\.\-]+)',  'on_distance'),
         (r'^D[:\s]*([\d\.\-]+)',   'on_distance'),
+        (r'^TAMPER:\s*(\d)',       'on_tamper'),
     ]
     
     def _parse(self, line):
